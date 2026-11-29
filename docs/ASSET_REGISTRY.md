@@ -1,0 +1,51 @@
+# Реестр активов
+
+Список составлен без изменения бинарных ассетов. Наличие объекта в списке не подтверждает его работоспособность, содержимое, качество или фактическое использование в игре.
+
+## Карты
+
+| Файл | Статус инвентаризации |
+|---|---|
+| `Content/UI/Maps/L_MainMenu.umap` | Карта меню; акторы и настройки камеры не просмотрены в редакторе. |
+| `Content/coop/maps/L_RatRace.umap` | Игровая карта; состав акторов и текущее визуальное состояние неизвестны. |
+| `Content/coop/maps/L_CoopTest.umap` | Тестовая карта; состав акторов не просмотрен. |
+| `Content/coop/maps/MainMap.umap` | Дополнительная карта; назначение не подтверждено. |
+
+## Blueprint и интерфейс
+
+| Файлы | Назначение по имени |
+|---|---|
+| `Content/UI/Blueprints/BP_MainMenuBootstrap.uasset` | Запуск и настройка меню. Граф узлов не проверен. |
+| `Content/UI/Blueprints/WBP_MainMenu.uasset` | Главное меню. Вёрстка и привязки не проверены. |
+| `Content/UI/Blueprints/WBP_MiniGameCard.uasset` | Карточка мини-игры. Применение не подтверждено. |
+| `Content/UI/Blueprints/WBP_PlayerJoinedToast.uasset` | Уведомление о подключении игрока. Поведение не проверено. |
+| `Content/coop/Blueprints/BP_Character.uasset` | Игровой персонаж; зависимость от C++ и актуальность не проверены. |
+| `Content/coop/Blueprints/BP_CoopGameInstance.uasset` | GameInstance для кооператива; содержимое не проверено. |
+| `Content/coop/Blueprints/BP_CoopGameMode.uasset`, `BP_GameMode.uasset` | Игровые режимы; классы родителей и уровни применения не проверены. |
+| `Content/coop/Blueprints/BP_CoopPlayerController.uasset` | Контроллер игрока; граф не проверен. |
+
+## Действия ввода
+
+- `Content/coop/Input/IA_Jump.uasset`
+- `Content/coop/Input/IA_Move.uasset`
+- `Content/coop/Input/IMC_CoopDefault.uasset`
+
+Настоящая схема ввода в C++ также создаёт Input Action и Mapping Context во время выполнения. Использование перечисленных ассетов игровым контроллером необходимо проверить в редакторе.
+
+## Медиа и звук
+
+| Файлы | Доступные сведения |
+|---|---|
+| `Content/Movies/RatRaceMenuBackground.mp4` | Видео меню, 10.9 MB. Изображение и звук не просмотрены. |
+| `Content/UI/Audio/SM_MenuSettings.uasset` | Аудиоресурс; тип и настройки проверить в редакторе. |
+| `Content/UI/Audio/SW_UI_Click_PCM.uasset`, `SW_UI_Click_Ready.uasset`, `SW_UI_Click_Replacement.uasset`, `SW_UI_Click_Valid.uasset` | Ресурсы с именами звуков UI; привязки и звучание не проверены. |
+| `Content/UI/Audio/d932363d-cd06-4287-91db-74f7d4454412.uasset` | Тип актива по имени файла не установлен; размер 20.2 MB. |
+| `Content/UI/Media/MP_Menu.uasset`, `MP_Menu_Video.uasset`, `51f1949d-6bd9-4c27-9bd0-db6afb5e88e9.uasset` | Ресурсы медиа; ссылки на видео и настройки не просмотрены. |
+
+## Дополнительно
+
+`Content/test_HLOD0_Instancing.uasset` — тестовый актив неясного текущего назначения. `RatRace.png` — изображение в корне проекта; его применение не проверено.
+
+В `Source/RatRace` процедурно формируются упрощённые персонаж, арена и угроза из базовых мешей и материалов UE. Это активы движка, создаваемые кодом, а не авторские модели, сохранённые в `Content`.
+
+Все 27 перечисленных `.uasset` и `.umap`, а также меню MP4 отслеживаются через Git LFS. Перед изменением любого бинарного контента требуется визуальный осмотр в подходящем редакторе и работа через Unreal Editor.

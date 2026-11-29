@@ -1,0 +1,42 @@
+# Среда разработки
+
+Проверено 16 декабря 2026 года на этой рабочей станции.
+
+## Проект и ветка
+
+- Проект: `RatRace`, Unreal Engine Project Association `5.7`.
+- Рабочая ветка: `dev`.
+- Последний локальный коммит на момент обследования: `9db6504 Integrate round scoring`.
+- Корень: `C:\Users\Lenovo\Documents\GitHub\RatRace`.
+- Процессор, графика и память по предоставленной конфигурации: AMD Ryzen 7 8845H, AMD Radeon 780M, 32 ГБ ОЗУ.
+- `Source/RatRace/RatRace.Build.cs` подключает `Core`, `CoreUObject`, `Engine`, `InputCore`, `EnhancedInput` и, для Editor, `ApplicationCore`, `Slate`, `SlateCore`.
+- В `.uproject` включены EnhancedInput и встроенный ModelingToolsEditorMode. Другие сторонние плагины проектом не заявлены.
+
+## Unreal Engine и инструменты сборки
+
+| Компонент | Результат |
+|---|---|
+| Unreal Engine | `C:\Program Files\Epic Games\UE_5.7` |
+| Версия из `Engine/Build/Build.version` | Unreal Engine 5.7.4, changelist 51494982 |
+| Editor | `Engine/Binaries/Win64/UnrealEditor.exe` существует |
+| Headless editor | `Engine/Binaries/Win64/UnrealEditor-Cmd.exe` существует |
+| UnrealBuildTool | DLL и `Engine/Build/BatchFiles/Build.bat` существуют |
+| Visual Studio | Community 2022, версия 17.14.37614.0, установлен компонент VC x86/x64 |
+| MSVC | 14.44, компилятор `cl.exe` и компоновщик `link.exe` доступны |
+| Windows SDK | SDK 10.0.22621.0 и 10.0.26100.0 обнаружены |
+| MSBuild | Visual Studio MSBuild 17.14 присутствует |
+| .NET SDK, поставляемый движком | `Engine/Binaries/ThirdParty/DotNet/8.0.412/win-x64`, версия 8.0.412 |
+
+Исходная сборка проекта завершилась успешно за 34,22 с с кодом выхода 0.
+
+## Графика и настройка производительности
+
+`Config/DefaultEngine.ini` задаёт DX12, SM6 и ray tracing, включая `r.RayTracing=True`; также включены динамическое глобальное освещение, отражения и Substrate. Ожидаемые FPS и время GPU не замерялись. Для 780M следует исходить из показателей профилирования, учитывать время построения шейдеров и сохранять доступ к настройкам качества.
+
+## Карты по умолчанию
+
+`Config/DefaultEngine.ini` указывает `/Game/UI/Maps/L_MainMenu` как карту новой игры и `/Game/coop/maps/L_RatRace` как карту запуска редактора. Активный GameMode указан как `/Script/RatRace.RatRaceGameMode`, split screen отключён. Само наличие сериализованной карты не подтверждает корректное открытие или соответствие её содержимого настройкам.
+
+## Git LFS
+
+Установлен Git LFS 3.6.1. Все 28 бинарных ассетов `.uasset`, `.umap` и MP4, включая тестовые файлы, присутствуют в его реестре.

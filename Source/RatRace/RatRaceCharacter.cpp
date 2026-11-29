@@ -91,7 +91,10 @@ void ARatRaceCharacter::PostInitializeComponents()
 
 	BodyMaterial = BodyMesh->CreateDynamicMaterialInstance(0);
 	NoseMaterial = NoseMesh->CreateDynamicMaterialInstance(0);
-	TailMesh->SetMaterial(0, BodyMaterial);
+	if (BodyMaterial)
+	{
+		TailMesh->SetMaterial(0, BodyMaterial);
+	}
 	if (NoseMaterial)
 	{
 		NoseMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, NoseColor);

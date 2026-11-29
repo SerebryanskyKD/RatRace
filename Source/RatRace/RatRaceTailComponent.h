@@ -33,6 +33,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RatRace|Tail")
 	APawn* GetHolder() const { return Holder.IsValid() ? Cast<APawn>(Holder->GetOwner()) : nullptr; }
 
+	/** World position where the owner reaches for another tail. */
+	UFUNCTION(BlueprintPure, Category = "RatRace|Tail")
+	FVector GetGrabPointLocation() const;
+
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail")
 	FVector GrabPointOffset = FVector(60.f, 0.f, -70.f);
