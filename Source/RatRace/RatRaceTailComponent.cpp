@@ -8,7 +8,13 @@
 URatRaceTailComponent::URatRaceTailComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	SetComponentTickEnabled(false);
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+FVector URatRaceTailComponent::GetGrabPointLocation() const
+{
+	const AActor* Owner = GetOwner();
+	return Owner ? Owner->GetActorTransform().TransformPosition(GrabPointOffset) : GetComponentLocation();
 }
 
 void URatRaceTailComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -43,7 +49,7 @@ bool URatRaceTailComponent::TryGrab()
 		return false;
 	}
 
-	const FVector GrabPoint = OwnerPawn->GetActorTransform().TransformPosition(GrabPointOffset);
+	const FVector GrabPoint = GetGrabPointLocation();
 	URatRaceTailComponent* ClosestTail = nullptr;
 	float ClosestDistanceSquared = FMath::Square(GrabReach);
 
