@@ -15,6 +15,7 @@
 #include "RatRaceCatPawsHazard.h"
 #include "RatRaceCharacter.h"
 #include "RatRaceGamepadRouter.h"
+#include "RatRaceMatchScoring.h"
 #include "RatRacePlayerController.h"
 #include "RatRaceTailComponent.h"
 
@@ -466,30 +467,7 @@ int32 ARatRaceGameMode::GetPlayerScore(int32 PlayerIndex) const
 
 TArray<int32> ARatRaceGameMode::GetMatchWinnerPlayerIndices() const
 {
-	TArray<int32> Winners;
-	if (PlayerScores.IsEmpty())
-	{
-		return Winners;
-	}
-
-	int32 HighestScore = 0;
-	for (const int32 Score : PlayerScores)
-	{
-		HighestScore = FMath::Max(HighestScore, Score);
-	}
-	if (HighestScore <= 0)
-	{
-		return Winners;
-	}
-
-	for (int32 PlayerIndex = 0; PlayerIndex < PlayerScores.Num(); ++PlayerIndex)
-	{
-		if (PlayerScores[PlayerIndex] == HighestScore)
-		{
-			Winners.Add(PlayerIndex);
-		}
-	}
-	return Winners;
+	return RatRaceMatchScoring::FindWinners(PlayerScores);
 }
 
 void ARatRaceGameMode::AwardRoundPoints()
