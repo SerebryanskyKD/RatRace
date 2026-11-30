@@ -4,6 +4,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "EngineUtils.h"
+#include "RatRaceGameMode.h"
 
 URatRaceTailComponent::URatRaceTailComponent()
 {
@@ -20,12 +21,6 @@ FVector URatRaceTailComponent::GetGrabPointLocation() const
 void URatRaceTailComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Release();
-
-	if (URatRaceTailComponent* CurrentHolder = Holder.Get())
-	{
-		CurrentHolder->Release();
-	}
-
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -44,7 +39,8 @@ bool URatRaceTailComponent::TryGrab()
 
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	UWorld* World = GetWorld();
-	if (!OwnerPawn || !World)
+	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
+	if (!OwnerPawn || !World || (GameMode && GameMode->IsPlayerEliminated(OwnerPawn->GetController())))
 	{
 		return false;
 	}
@@ -57,6 +53,10 @@ bool URatRaceTailComponent::TryGrab()
 	{
 		APawn* Candidate = *It;
 		if (!Candidate || Candidate == OwnerPawn)
+		{
+			continue;
+		}
+		if (GameMode && GameMode->IsPlayerEliminated(Candidate->GetController()))
 		{
 			continue;
 		}
@@ -98,6 +98,23 @@ bool URatRaceTailComponent::TryGrab()
 
 void URatRaceTailComponent::Release()
 {
+	if (URatRaceTailComponent* CurrentHolder = Holder.Get())
+	{
+		Holder.Reset();
+		if (CurrentHolder->HeldTail.Get() == this)
+		{
+			CurrentHolder->HeldTail.Reset();
+			CurrentHolder->SetComponentTickEnabled(false);
+			if (ACharacter* HeldCharacter = Cast<ACharacter>(GetOwner()))
+			{
+				if (UCharacterMovementComponent* Movement = HeldCharacter->GetCharacterMovement())
+				{
+					Movement->bOrientRotationToMovement = bOriginalOrientRotationToMovement;
+				}
+			}
+		}
+	}
+
 	if (URatRaceTailComponent* TargetTail = HeldTail.Get())
 	{
 		if (TargetTail->Holder.Get() == this)

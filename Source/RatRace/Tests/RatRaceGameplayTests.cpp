@@ -276,9 +276,20 @@ bool FRatRaceEliminatedTailTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	Match.PlaceForTailGrab();
+	URatRaceTailComponent* Grabber = Match.Rat(0)->GetTail();
+	URatRaceTailComponent* Target = Match.Rat(1)->GetTail();
+	UCharacterMovementComponent* Movement = Match.Rat(1)->GetCharacterMovement();
+	const bool bOriginalOrientation = Movement->bOrientRotationToMovement;
+	if (!TestTrue(TEXT("Grab target before elimination"), Grabber->TryGrab()))
+	{
+		return false;
+	}
 	Match.Mode->EliminatePlayerForRound(Match.Controllers[1]);
 	TestEqual(TEXT("Round remains in play after one elimination"), Match.Mode->GetMatchPhase(), ERatRaceMatchPhase::Playing);
-	TestFalse(TEXT("Eliminated characters cannot be grabbed"), Match.Rat(0)->GetTail()->TryGrab());
+	TestFalse(TEXT("Elimination clears grabber reference"), Grabber->IsHoldingTail());
+	TestNull(TEXT("Elimination clears target holder"), Target->GetHolder());
+	TestEqual(TEXT("Elimination restores orientation setting"), Movement->bOrientRotationToMovement, bOriginalOrientation);
+	TestFalse(TEXT("Eliminated characters cannot be grabbed"), Grabber->TryGrab());
 	return true;
 }
 

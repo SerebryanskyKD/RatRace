@@ -422,6 +422,13 @@ void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
 	}
 
 	EliminatedPlayers.Add(TWeakObjectPtr<AController>(Controller));
+	if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Pawn))
+	{
+		if (URatRaceTailComponent* Tail = Rat->GetTail())
+		{
+			Tail->Release();
+		}
+	}
 	Pawn->SetActorEnableCollision(false);
 	Pawn->SetActorHiddenInGame(true);
 
