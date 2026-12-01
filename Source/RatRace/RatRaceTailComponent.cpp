@@ -32,15 +32,18 @@ void URatRaceTailComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 bool URatRaceTailComponent::TryGrab()
 {
-	if (HeldTail.IsValid())
-	{
-		return true;
-	}
-
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	UWorld* World = GetWorld();
 	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
 	if (!OwnerPawn || !World || (GameMode && GameMode->IsPlayerEliminated(OwnerPawn->GetController())))
+	{
+		return false;
+	}
+	if (HeldTail.IsValid())
+	{
+		return true;
+	}
+	if (Holder.IsValid())
 	{
 		return false;
 	}
@@ -62,7 +65,7 @@ bool URatRaceTailComponent::TryGrab()
 		}
 
 		URatRaceTailComponent* CandidateTail = Candidate->FindComponentByClass<URatRaceTailComponent>();
-		if (!CandidateTail || CandidateTail->Holder.IsValid())
+		if (!CandidateTail || CandidateTail->Holder.IsValid() || CandidateTail->HeldTail.IsValid())
 		{
 			continue;
 		}
@@ -145,8 +148,7 @@ void URatRaceTailComponent::ApplyPull()
 		return;
 	}
 
-	FVector Rope = GrabberPawn->GetActorLocation() - TargetTail->GetComponentLocation();
-	Rope.Z = 0.f;
+	FVector Rope = GetGrabPointLocation() - TargetTail->GetComponentLocation();
 	const float Distance = Rope.Size();
 	if (Distance > BreakDistance)
 	{

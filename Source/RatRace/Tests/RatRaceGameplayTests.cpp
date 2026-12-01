@@ -86,6 +86,13 @@ namespace
 			Rat(1)->SetActorLocationAndRotation(FVector(200, -1800, 100), FRotator::ZeroRotator);
 		}
 
+		void PlaceTargetTailAtDistance(float Distance, const FVector& Direction = FVector::ForwardVector)
+		{
+			ARatRaceCharacter* Target = Rat(1);
+			const FVector DesiredTailLocation = Rat(0)->GetTail()->GetGrabPointLocation() + Direction * Distance;
+			Target->SetActorLocation(Target->GetActorLocation() + DesiredTailLocation - Target->GetTail()->GetComponentLocation());
+		}
+
 		FTestWorldWrapper World;
 		ARatRaceGameMode* Mode = nullptr;
 		TArray<APlayerController*> Controllers;
@@ -301,6 +308,9 @@ bool FRatRaceTailGrabTest::RunTest(const FString& Parameters)
 	const bool bOriginalOrientation = Movement->bOrientRotationToMovement;
 	TestFalse(TEXT("Out-of-range tails cannot be grabbed"), Grabber->TryGrab());
 	Match.PlaceForTailGrab();
+	Match.PlaceTargetTailAtDistance(100.1f);
+	TestFalse(TEXT("Tail beyond grab reach is rejected"), Grabber->TryGrab());
+	Match.PlaceTargetTailAtDistance(100.f);
 	if (!TestTrue(TEXT("Grab nearby tail"), Grabber->TryGrab()))
 	{
 		return false;
@@ -308,13 +318,36 @@ bool FRatRaceTailGrabTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Grabber references the target"), Grabber->GetHeldTail(), Target);
 	TestEqual(TEXT("Target references the holder"), Target->GetHolder(), static_cast<APawn*>(Match.Rat(0)));
 	TestFalse(TEXT("Grab suspends rotation toward movement"), Movement->bOrientRotationToMovement);
-	Match.Rat(2)->SetActorLocationAndRotation(FVector(0, -1740, 100), FRotator::ZeroRotator);
+	Match.Rat(2)->SetActorLocationAndRotation(FVector(60, -1740, 100), FRotator::ZeroRotator);
 	TestFalse(TEXT("A second player cannot grab the held tail"), Match.Rat(2)->GetTail()->TryGrab());
+	Match.Rat(2)->SetActorLocationAndRotation(FVector(510, -1800, 100), FRotator::ZeroRotator);
+	TestFalse(TEXT("Held target cannot start another grab"), Target->TryGrab());
+	Target->Release();
+	TestFalse(TEXT("Target release clears grabber"), Grabber->IsHoldingTail());
+	TestNull(TEXT("Target release clears holder"), Target->GetHolder());
+	TestFalse(TEXT("Target release stops pull tick"), Grabber->IsComponentTickEnabled());
+	TestEqual(TEXT("Target release restores orientation"), Movement->bOrientRotationToMovement, bOriginalOrientation);
+	Target->Release();
+	if (!TestTrue(TEXT("Can grab again after target release"), Grabber->TryGrab()))
+	{
+		return false;
+	}
 	Grabber->Release();
 	Grabber->Release();
 	TestFalse(TEXT("Release clears grabber"), Grabber->IsHoldingTail());
 	TestNull(TEXT("Release clears target"), Target->GetHolder());
+	TestFalse(TEXT("Release stops pull tick"), Grabber->IsComponentTickEnabled());
 	TestEqual(TEXT("Release restores orientation setting"), Movement->bOrientRotationToMovement, bOriginalOrientation);
+	if (!TestTrue(TEXT("Can grab before holder elimination"), Grabber->TryGrab()))
+	{
+		return false;
+	}
+	Match.Mode->EliminatePlayerForRound(Match.Controllers[0]);
+	TestFalse(TEXT("Holder elimination clears grabber"), Grabber->IsHoldingTail());
+	TestNull(TEXT("Holder elimination clears target"), Target->GetHolder());
+	TestFalse(TEXT("Holder elimination stops pull tick"), Grabber->IsComponentTickEnabled());
+	TestEqual(TEXT("Holder elimination restores orientation"), Movement->bOrientRotationToMovement, bOriginalOrientation);
+	TestFalse(TEXT("Eliminated holder cannot grab again"), Grabber->TryGrab());
 	return true;
 }
 
@@ -329,14 +362,72 @@ bool FRatRaceTailBreakTest::RunTest(const FString& Parameters)
 	}
 	Match.PlaceForTailGrab();
 	URatRaceTailComponent* Grabber = Match.Rat(0)->GetTail();
+	URatRaceTailComponent* Target = Match.Rat(1)->GetTail();
+	UCharacterMovementComponent* Movement = Match.Rat(1)->GetCharacterMovement();
+	const bool bOriginalOrientation = Movement->bOrientRotationToMovement;
 	if (!TestTrue(TEXT("Grab before testing break distance"), Grabber->TryGrab()))
 	{
 		return false;
 	}
-	Match.Rat(1)->SetActorLocation(FVector(1000, -1800, 100));
-	Match.World.TickTestWorld();
+	Match.PlaceTargetTailAtDistance(500.f);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Link remains at break distance"), Grabber->IsHoldingTail());
+	Match.PlaceTargetTailAtDistance(500.1f);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestFalse(TEXT("Excess distance breaks the grab"), Grabber->IsHoldingTail());
-	TestNull(TEXT("Distance break clears holder reference"), Match.Rat(1)->GetTail()->GetHolder());
+	TestNull(TEXT("Distance break clears holder reference"), Target->GetHolder());
+	TestFalse(TEXT("Distance break stops pull tick"), Grabber->IsComponentTickEnabled());
+	TestEqual(TEXT("Distance break restores orientation"), Movement->bOrientRotationToMovement, bOriginalOrientation);
+	Match.PlaceTargetTailAtDistance(100.f);
+	if (!TestTrue(TEXT("Grab before testing vertical break distance"), Grabber->TryGrab()))
+	{
+		return false;
+	}
+	Match.PlaceTargetTailAtDistance(500.f, FVector::UpVector);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Link remains at vertical break distance"), Grabber->IsHoldingTail());
+	Match.PlaceTargetTailAtDistance(500.1f, FVector::UpVector);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestFalse(TEXT("Excess vertical distance breaks the grab"), Grabber->IsHoldingTail());
+	TestNull(TEXT("Vertical distance break clears holder reference"), Target->GetHolder());
+	TestFalse(TEXT("Vertical distance break stops pull tick"), Grabber->IsComponentTickEnabled());
+	TestEqual(TEXT("Vertical distance break restores orientation"), Movement->bOrientRotationToMovement, bOriginalOrientation);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRatRaceTailPullTest, "RatRace.World.Tail.PullAtSlack", GameplayTestFlags)
+
+bool FRatRaceTailPullTest::RunTest(const FString& Parameters)
+{
+	FRatRaceTestMatch Match;
+	if (!Match.Start(*this) || !Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	Match.PlaceForTailGrab();
+	URatRaceTailComponent* Grabber = Match.Rat(0)->GetTail();
+	if (!TestTrue(TEXT("Grab before testing pull"), Grabber->TryGrab()))
+	{
+		return false;
+	}
+	Match.PlaceTargetTailAtDistance(120.f);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("No target input at slack length"), Match.Rat(1)->GetPendingMovementInputVector().IsNearlyZero());
+	TestTrue(TEXT("No grabber input at slack length"), Match.Rat(0)->GetPendingMovementInputVector().IsNearlyZero());
+	Match.PlaceTargetTailAtDistance(121.f);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Target pulls toward grabber beyond slack"), Match.Rat(1)->GetPendingMovementInputVector().X < 0.f);
+	TestTrue(TEXT("Grabber recoils beyond slack"), Match.Rat(0)->GetPendingMovementInputVector().X > 0.f);
+	Match.Rat(1)->ConsumeMovementInputVector();
+	Match.Rat(0)->ConsumeMovementInputVector();
+	Match.PlaceTargetTailAtDistance(120.f, FVector::UpVector);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("No vertical target input at slack length"), Match.Rat(1)->GetPendingMovementInputVector().IsNearlyZero());
+	TestTrue(TEXT("No vertical grabber input at slack length"), Match.Rat(0)->GetPendingMovementInputVector().IsNearlyZero());
+	Match.PlaceTargetTailAtDistance(121.f, FVector::UpVector);
+	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Elevated target pulls down toward grabber beyond slack"), Match.Rat(1)->GetPendingMovementInputVector().Z < 0.f);
+	TestTrue(TEXT("Grabber recoils upward beyond vertical slack"), Match.Rat(0)->GetPendingMovementInputVector().Z > 0.f);
 	return true;
 }
 
