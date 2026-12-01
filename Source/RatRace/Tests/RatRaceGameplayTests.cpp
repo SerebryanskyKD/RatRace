@@ -137,6 +137,80 @@ bool FRatRaceRoundLifecycleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRatRaceRematchAfterEliminationTest, "RatRace.World.Match.RematchAfterElimination", GameplayTestFlags)
+
+bool FRatRaceRematchAfterEliminationTest::RunTest(const FString& Parameters)
+{
+	FRatRaceTestMatch Match;
+	if (!Match.Start(*this))
+	{
+		return false;
+	}
+
+	for (int32 Round = 1; Round <= 3; ++Round)
+	{
+		if (!Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+		{
+			return false;
+		}
+		if (Round == 3)
+		{
+			Match.Mode->EliminatePlayerForRound(Match.Controllers[0]);
+			Match.Mode->EliminatePlayerForRound(Match.Controllers[1]);
+			TestTrue(TEXT("Eliminated player is hidden before rematch"), Match.Rat(0)->IsHidden());
+			TestEqual(TEXT("Two players remain in final round"), Match.Mode->GetAlivePlayerCount(), 2);
+		}
+		Match.Mode->FinishCurrentRound();
+		if (!Match.AdvanceTo(*this, Round < 3 ? ERatRaceMatchPhase::Countdown : ERatRaceMatchPhase::MatchResults))
+		{
+			return false;
+		}
+	}
+
+	TestTrue(TEXT("Only the two leaders win the match"),
+		Match.Mode->GetMatchWinnerPlayerIndices() == TArray<int32>{2, 3});
+	TestTrue(TEXT("Rematch starts from results"), Match.Mode->StartNextMatch());
+	TestEqual(TEXT("Rematch starts in round one"), Match.Mode->GetCurrentRound(), 1);
+	TestEqual(TEXT("Rematch starts with countdown"), Match.Mode->GetMatchPhase(), ERatRaceMatchPhase::Countdown);
+	TestEqual(TEXT("All players return to the rematch"), Match.Mode->GetAlivePlayerCount(), 4);
+	for (int32 Index = 0; Index < Match.Controllers.Num(); ++Index)
+	{
+		TestEqual(TEXT("Rematch resets each score"), Match.Mode->GetPlayerScore(Index), 0);
+		TestFalse(TEXT("Rematch clears elimination"), Match.Mode->IsPlayerEliminated(Match.Controllers[Index]));
+		TestFalse(TEXT("Rematch makes each pawn visible"), Match.Rat(Index)->IsHidden());
+	}
+	TestFalse(TEXT("Rematch is rejected during countdown"), Match.Mode->StartNextMatch());
+	TestEqual(TEXT("Rejected rematch leaves round unchanged"), Match.Mode->GetCurrentRound(), 1);
+	TestEqual(TEXT("Rejected rematch leaves phase unchanged"), Match.Mode->GetMatchPhase(), ERatRaceMatchPhase::Countdown);
+	TestEqual(TEXT("Rejected rematch leaves player count unchanged"), Match.Mode->GetAlivePlayerCount(), 4);
+	for (int32 Index = 0; Index < Match.Controllers.Num(); ++Index)
+	{
+		TestEqual(TEXT("Rejected rematch leaves scores unchanged"), Match.Mode->GetPlayerScore(Index), 0);
+	}
+	if (!Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		TestFalse(TEXT("Returning player can receive movement input"), Match.Controllers[Index]->IsMoveInputIgnored());
+		TestTrue(TEXT("Returning player has movement restored"), Match.Rat(Index)->GetCharacterMovement()->IsMovingOnGround());
+	}
+	const FVector FirstBeforeMove = Match.Rat(0)->GetActorLocation();
+	const FVector SecondBeforeMove = Match.Rat(1)->GetActorLocation();
+	for (int32 Frame = 0; Frame < 8; ++Frame)
+	{
+		Match.Rat(0)->AddMovementInput(FVector::ForwardVector);
+		Match.Rat(1)->AddMovementInput(FVector::ForwardVector);
+		Match.World.TickTestWorld(0.02f);
+	}
+	TestTrue(TEXT("First eliminated player moves in rematch"),
+		Match.Rat(0)->GetActorLocation().X > FirstBeforeMove.X + 1.f);
+	TestTrue(TEXT("Second eliminated player moves in rematch"),
+		Match.Rat(1)->GetActorLocation().X > SecondBeforeMove.X + 1.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRatRaceRoundScoringTest, "RatRace.World.Match.Scoring", GameplayTestFlags)
 
 bool FRatRaceRoundScoringTest::RunTest(const FString& Parameters)
