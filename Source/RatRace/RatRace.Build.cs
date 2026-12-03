@@ -12,6 +12,11 @@ public class RatRace : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "Slate", "SlateCore" });
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UMG");
+		}
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
