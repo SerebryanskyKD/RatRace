@@ -1,6 +1,7 @@
 #include "RatRaceGameMode.h"
 
 #include "Components/CapsuleComponent.h"
+#include "CoopGameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -115,16 +116,23 @@ void ARatRaceGameMode::BeginPlay()
 		Viewport->SetForceDisableSplitscreen(true);
 	}
 
-	// Player 0 already exists (created by the engine). Add the rest with ControllerId == index,
-	// which maps them to the platform user / gamepad with the same index.
-	const int32 PlayerCount = FMath::Clamp(NumLocalPlayers, 2, 4);
-	for (int32 ControllerId = 1; ControllerId < PlayerCount; ++ControllerId)
+	UGameInstance* GameInstance = GetGameInstance();
+	ActivePlayerCount = ResolveTargetPlayerCount();
+
+	// Player 0 already exists (created by the engine). Add the rest with ControllerId == index
+	// only when launching the arena directly without a full lobby roster already registered.
+	const int32 ExistingLocalPlayers = GameInstance ? GameInstance->GetNumLocalPlayers() : 0;
+	if (ExistingLocalPlayers < ActivePlayerCount)
 	{
-		if (!UGameplayStatics::GetPlayerControllerFromID(World, ControllerId))
+		for (int32 ControllerId = 1; ControllerId < ActivePlayerCount; ++ControllerId)
 		{
-			if (!UGameplayStatics::CreatePlayer(World, ControllerId, true))
+			const bool bHasLocalPlayer = GameInstance && GameInstance->FindLocalPlayerFromControllerId(ControllerId) != nullptr;
+			if (!bHasLocalPlayer && !UGameplayStatics::GetPlayerControllerFromID(World, ControllerId))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("RatRace: failed to create local player %d"), ControllerId);
+				if (!UGameplayStatics::CreatePlayer(World, ControllerId, true))
+				{
+					UE_LOG(LogTemp, Warning, TEXT("RatRace: failed to create local player %d"), ControllerId);
+				}
 			}
 		}
 	}
@@ -238,13 +246,13 @@ void ARatRaceGameMode::Tick(float DeltaSeconds)
 				CurrentRound,
 				FMath::Max(1, NumRounds),
 				GetPhaseLabel(MatchPhase),
-				*GetScoreSummary(*this, FMath::Clamp(NumLocalPlayers, 2, 4)));
+				*GetScoreSummary(*this, ActivePlayerCount));
 			break;
 		case ERatRaceMatchPhase::MatchResults:
 			Status = FString::Printf(
 				TEXT("Match complete\n%s\n%s\nPress A or Space to play again"),
 				*GetMatchWinnerSummary(*this),
-				*GetScoreSummary(*this, FMath::Clamp(NumLocalPlayers, 2, 4)));
+				*GetScoreSummary(*this, ActivePlayerCount));
 			break;
 		default:
 			break;
@@ -304,7 +312,8 @@ void ARatRaceGameMode::StartMatch()
 {
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
-	PlayerScores.Init(0, FMath::Clamp(NumLocalPlayers, 2, 4));
+	ActivePlayerCount = ResolveTargetPlayerCount();
+	PlayerScores.Init(0, ActivePlayerCount);
 	CurrentRound = 1;
 	StartRoundCountdown();
 }
@@ -631,6 +640,26 @@ ARatRaceArenaBuilder* ARatRaceGameMode::EnsureArena()
 		Arena->BuildArena();
 	}
 	return Arena;
+}
+
+int32 ARatRaceGameMode::ResolveTargetPlayerCount() const
+{
+	const int32 DefaultCount = FMath::Clamp(NumLocalPlayers, 2, 4);
+	if (const UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
+	{
+		return CoopGameInstance->ResolveArenaPlayerCount(DefaultCount);
+	}
+
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		const int32 ExistingPlayers = GameInstance->GetNumLocalPlayers();
+		if (ExistingPlayers >= 2)
+		{
+			return FMath::Clamp(ExistingPlayers, 2, 4);
+		}
+	}
+
+	return DefaultCount;
 }
 
 int32 ARatRaceGameMode::GetPlayerIndex(const AController* Controller) const
