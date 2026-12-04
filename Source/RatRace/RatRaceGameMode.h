@@ -61,6 +61,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	int32 GetAlivePlayerCount() const;
 
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	int32 GetActivePlayerCount() const { return ActivePlayerCount; }
+
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace", meta = (ClampMin = "2", ClampMax = "4"))
 	int32 NumLocalPlayers = 4;
@@ -104,6 +107,7 @@ private:
 	void HandleInputDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId UserId, FInputDeviceId DeviceId);
 
 	ARatRaceArenaBuilder* EnsureArena();
+	int32 ResolveTargetPlayerCount() const;
 	int32 GetPlayerIndex(const AController* Controller) const;
 	FTransform GetSpawnTransform(int32 PlayerIndex) const;
 	void StartMatch();
@@ -129,6 +133,7 @@ private:
 	ERatRaceMatchPhase MatchPhase = ERatRaceMatchPhase::Countdown;
 
 	int32 CurrentRound = 0;
+	int32 ActivePlayerCount = 4;
 
 	FTimerHandle PhaseTimerHandle;
 	FTimerHandle RoundTimerHandle;
