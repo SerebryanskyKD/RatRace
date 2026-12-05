@@ -17,6 +17,93 @@ enum class ERatRaceMatchPhase : uint8
 	MatchResults
 };
 
+USTRUCT(BlueprintType)
+struct RATRACE_API FRatRacePlayerHudInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 PlayerIndex = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FString Label;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FLinearColor Color = FLinearColor::White;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 Score = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bIsEliminated = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bIsMatchWinner = false;
+};
+
+USTRUCT(BlueprintType)
+struct RATRACE_API FRatRaceMatchHudState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bVisible = true;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	ERatRaceMatchPhase Phase = ERatRaceMatchPhase::Countdown;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FString PhaseLabel;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 CurrentRound = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 TotalRounds = 1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	float TimeRemainingSeconds = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 DisplaySeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 ActivePlayerCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	int32 AlivePlayerCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FText RoundTitle;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FText RoundRules;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FText ControlsHint;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FString OutcomeSummary;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FText RematchHint;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bShowRulesOverlay = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bShowRoundResultsOverlay = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bShowMatchResultsOverlay = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bShowCenterOverlay = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	TArray<FRatRacePlayerHudInfo> Players;
+};
+
 /** Local multiplayer on one shared screen: creates local players, spawns and respawns them. */
 UCLASS()
 class RATRACE_API ARatRaceGameMode : public AGameModeBase
@@ -50,10 +137,19 @@ public:
 	int32 GetCurrentRound() const { return CurrentRound; }
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	int32 GetTotalRounds() const { return FMath::Max(1, NumRounds); }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	float GetPhaseTimeRemaining() const;
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	int32 GetPlayerScore(int32 PlayerIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	FLinearColor GetPlayerColor(int32 PlayerIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	bool IsPlayerIndexEliminated(int32 PlayerIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	TArray<int32> GetMatchWinnerPlayerIndices() const;
@@ -63,6 +159,24 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	int32 GetActivePlayerCount() const { return ActivePlayerCount; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
+	FText GetRoundTitle() const { return RoundTitle; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
+	FText GetRoundRulesText() const { return RoundRulesText; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
+	FText GetControlsHintText() const { return ControlsHintText; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
+	bool ShouldShowMatchStatus() const { return bShowMatchStatus; }
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|HUD")
+	void SetShowMatchStatus(bool bShow) { bShowMatchStatus = bShow; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
+	FRatRaceMatchHudState BuildMatchHudState() const;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace", meta = (ClampMin = "2", ClampMax = "4"))
@@ -82,6 +196,15 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Match")
 	bool bShowMatchStatus = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|HUD")
+	FText RoundTitle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|HUD")
+	FText RoundRulesText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|HUD")
+	FText ControlsHintText;
 
 	/** Spawn point per player index (feet on the floor, capsule offset is added automatically). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace")

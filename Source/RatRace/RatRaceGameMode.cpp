@@ -16,13 +16,13 @@
 #include "RatRaceCatPawsHazard.h"
 #include "RatRaceCharacter.h"
 #include "RatRaceGamepadRouter.h"
+#include "RatRaceHUD.h"
 #include "RatRaceMatchScoring.h"
 #include "RatRacePlayerController.h"
 #include "RatRaceTailComponent.h"
 
 namespace
 {
-	constexpr int32 MatchStatusMessageKey = 0x524154;
 	constexpr float CapsuleFallbackHalfHeight = 90.f;
 
 	const TCHAR* GetPhaseLabel(ERatRaceMatchPhase Phase)
@@ -40,23 +40,6 @@ namespace
 		default:
 			return TEXT("");
 		}
-	}
-
-	FString GetScoreSummary(const ARatRaceGameMode& GameMode, int32 PlayerCount)
-	{
-		FString Summary(TEXT("Score: "));
-		for (int32 PlayerIndex = 0; PlayerIndex < PlayerCount; ++PlayerIndex)
-		{
-			if (PlayerIndex > 0)
-			{
-				Summary += TEXT(" | ");
-			}
-			Summary += FString::Printf(
-				TEXT("P%d %d"),
-				PlayerIndex + 1,
-				GameMode.GetPlayerScore(PlayerIndex));
-		}
-		return Summary;
 	}
 
 	FString GetMatchWinnerSummary(const ARatRaceGameMode& GameMode)
@@ -86,7 +69,12 @@ ARatRaceGameMode::ARatRaceGameMode()
 
 	DefaultPawnClass = ARatRaceCharacter::StaticClass();
 	PlayerControllerClass = ARatRacePlayerController::StaticClass();
+	HUDClass = ARatRaceHUD::StaticClass();
 	ArenaBuilderClass = ARatRaceArenaBuilder::StaticClass();
+
+	RoundTitle = FText::FromString(TEXT("Cat Paws"));
+	RoundRulesText = FText::FromString(TEXT("Dodge the cat paws and survive until the timer ends. Surviving rats earn 1 point."));
+	ControlsHintText = FText::FromString(TEXT("Move: Left Stick / WASD  |  Jump: A / Space  |  Grab Tail: RT / E"));
 
 	SpawnPoints = {
 		FVector(-450.f, -650.f, 0.f),
@@ -221,44 +209,6 @@ void ARatRaceGameMode::Tick(float DeltaSeconds)
 	if (bGamepadAssignmentDirty)
 	{
 		AssignGamepadsToPlayers();
-	}
-
-	if (bShowMatchStatus && GEngine)
-	{
-		const float Remaining = GetPhaseTimeRemaining();
-		const int32 Seconds = FMath::Max(0, FMath::CeilToInt(Remaining));
-		FString Status;
-
-		switch (MatchPhase)
-		{
-		case ERatRaceMatchPhase::Countdown:
-		case ERatRaceMatchPhase::Playing:
-			Status = FString::Printf(
-				TEXT("Round %d / %d\n%s: %d"),
-				CurrentRound,
-				FMath::Max(1, NumRounds),
-				GetPhaseLabel(MatchPhase),
-				Seconds);
-			break;
-		case ERatRaceMatchPhase::RoundResults:
-			Status = FString::Printf(
-				TEXT("Round %d / %d\n%s\n%s"),
-				CurrentRound,
-				FMath::Max(1, NumRounds),
-				GetPhaseLabel(MatchPhase),
-				*GetScoreSummary(*this, ActivePlayerCount));
-			break;
-		case ERatRaceMatchPhase::MatchResults:
-			Status = FString::Printf(
-				TEXT("Match complete\n%s\n%s\nPress A or Space to play again"),
-				*GetMatchWinnerSummary(*this),
-				*GetScoreSummary(*this, ActivePlayerCount));
-			break;
-		default:
-			break;
-		}
-
-		GEngine->AddOnScreenDebugMessage(MatchStatusMessageKey, 1.1f, FColor::White, Status, true);
 	}
 
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -481,9 +431,89 @@ int32 ARatRaceGameMode::GetPlayerScore(int32 PlayerIndex) const
 	return PlayerScores.IsValidIndex(PlayerIndex) ? PlayerScores[PlayerIndex] : 0;
 }
 
+FLinearColor ARatRaceGameMode::GetPlayerColor(int32 PlayerIndex) const
+{
+	if (PlayerColors.Num() == 0)
+	{
+		return FLinearColor::White;
+	}
+	const int32 SafeIndex = FMath::Max(0, PlayerIndex);
+	return PlayerColors[SafeIndex % PlayerColors.Num()];
+}
+
+bool ARatRaceGameMode::IsPlayerIndexEliminated(int32 PlayerIndex) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || PlayerIndex < 0)
+	{
+		return false;
+	}
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (PC && GetPlayerIndex(PC) == PlayerIndex)
+		{
+			return IsPlayerEliminated(PC);
+		}
+	}
+
+	return false;
+}
+
 TArray<int32> ARatRaceGameMode::GetMatchWinnerPlayerIndices() const
 {
 	return RatRaceMatchScoring::FindWinners(PlayerScores);
+}
+
+FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
+{
+	FRatRaceMatchHudState State;
+	State.bVisible = bShowMatchStatus;
+	State.Phase = MatchPhase;
+	State.PhaseLabel = GetPhaseLabel(MatchPhase);
+	State.CurrentRound = CurrentRound;
+	State.TotalRounds = GetTotalRounds();
+	State.TimeRemainingSeconds = GetPhaseTimeRemaining();
+	State.DisplaySeconds = FMath::Max(0, FMath::CeilToInt(State.TimeRemainingSeconds));
+	State.ActivePlayerCount = FMath::Max(0, ActivePlayerCount);
+	State.AlivePlayerCount = GetAlivePlayerCount();
+	State.RoundTitle = RoundTitle;
+	State.RoundRules = RoundRulesText;
+	State.ControlsHint = ControlsHintText;
+	State.bShowRulesOverlay = MatchPhase == ERatRaceMatchPhase::Countdown;
+	State.bShowRoundResultsOverlay = MatchPhase == ERatRaceMatchPhase::RoundResults;
+	State.bShowMatchResultsOverlay = MatchPhase == ERatRaceMatchPhase::MatchResults;
+	State.bShowCenterOverlay = State.bShowRulesOverlay || State.bShowRoundResultsOverlay || State.bShowMatchResultsOverlay;
+
+	TArray<int32> MatchWinners;
+	if (MatchPhase == ERatRaceMatchPhase::RoundResults)
+	{
+		State.OutcomeSummary = State.AlivePlayerCount > 0
+			? FString::Printf(TEXT("%d %s survived (+1 pt)"), State.AlivePlayerCount, State.AlivePlayerCount == 1 ? TEXT("rat") : TEXT("rats"))
+			: TEXT("No survivors");
+	}
+	else if (MatchPhase == ERatRaceMatchPhase::MatchResults)
+	{
+		MatchWinners = GetMatchWinnerPlayerIndices();
+		State.OutcomeSummary = GetMatchWinnerSummary(*this);
+		State.RematchHint = FText::FromString(TEXT("Press A or Space to play again"));
+	}
+
+	State.Players.Reserve(State.ActivePlayerCount);
+	for (int32 PlayerIndex = 0; PlayerIndex < State.ActivePlayerCount; ++PlayerIndex)
+	{
+		FRatRacePlayerHudInfo PlayerInfo;
+		PlayerInfo.PlayerIndex = PlayerIndex;
+		PlayerInfo.Label = FString::Printf(TEXT("P%d"), PlayerIndex + 1);
+		PlayerInfo.Color = GetPlayerColor(PlayerIndex);
+		PlayerInfo.Score = GetPlayerScore(PlayerIndex);
+		PlayerInfo.bIsEliminated = IsPlayerIndexEliminated(PlayerIndex);
+		PlayerInfo.bIsMatchWinner = (MatchPhase == ERatRaceMatchPhase::MatchResults) && MatchWinners.Contains(PlayerIndex);
+		State.Players.Add(MoveTemp(PlayerInfo));
+	}
+
+	return State;
 }
 
 void ARatRaceGameMode::AwardRoundPoints()
