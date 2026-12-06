@@ -178,6 +178,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
 	FRatRaceMatchHudState BuildMatchHudState() const;
 
+	ARatRaceCatPawsHazard* GetActiveCatPawsHazard() const { return CatPawsHazard; }
+
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace", meta = (ClampMin = "2", ClampMax = "4"))
 	int32 NumLocalPlayers = 4;

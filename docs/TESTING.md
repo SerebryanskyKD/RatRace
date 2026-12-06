@@ -11,6 +11,8 @@
 | `RatRace.World.Tail.GrabAndRelease` | Дистанция захвата, взаимные ссылки, конкурирующий захват и восстановление ориентации |
 | `RatRace.World.Tail.BreakAtDistance` | Освобождение хвоста при увеличении дистанции |
 | `RatRace.World.Tail.EliminatedTarget` | Запрет захвата выбывшей цели. Текущий дефект описан в [BUGS.md](BUGS.md) |
+| `RatRace.Task.Teab2b8c0ab4565c5.TelegraphToStrikeSequence` | Телеграф и удар «Кошачьих лап», границы зоны, коллизия и выбытие игроков |
+| `RatRace.Task.Teab2b8c0ab4565c5.CadenceAccelerationAndCleanup` | Ускорение ударов до минимального интервала, синхронное завершение раунда, отказ на слишком маленьком полу и повторный запуск во время удара |
 
 После сборки `RatRaceEditor Win64 Development` выберите ветку `RatRace` в окне Test Automation редактора или запустите `UnrealEditor-Cmd.exe` из PowerShell. Укажите внешний каталог для отчёта и журнала.
 
