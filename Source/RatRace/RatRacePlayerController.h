@@ -22,7 +22,17 @@ public:
 	ARatRacePlayerController();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void ReceivedPlayer() override;
+
+	/** Restores GameOnly input mode, viewport capture/ignore flags, and Slate viewport focus for player 0. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	void RestoreGameplayInputMode();
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Input")
+	bool HasGameplayMappingContext() const;
+
+	bool HasKeyboardMappings() const;
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;

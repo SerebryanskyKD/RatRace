@@ -1,9 +1,25 @@
 
 #include "CoopGameInstance.h"
 
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
-#include "Engine/Engine.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+
+FLinearColor UCoopGameInstance::GetDefaultPlayerColor(int32 PlayerIndex)
+{
+    static const FLinearColor Colors[] = {
+        FLinearColor(0.9f, 0.05f, 0.05f), // P1: red
+        FLinearColor(0.05f, 0.2f, 0.9f),  // P2: blue
+        FLinearColor(0.05f, 0.75f, 0.1f), // P3: green
+        FLinearColor(0.95f, 0.8f, 0.05f), // P4: yellow
+    };
+
+    const int32 SafeIndex = FMath::Max(0, PlayerIndex);
+    return Colors[SafeIndex % UE_ARRAY_COUNT(Colors)];
+}
 
 bool UCoopGameInstance::TryJoinNextPlayer()
 {
@@ -68,6 +84,9 @@ bool UCoopGameInstance::TryJoinNextPlayer()
         PlayerReadyStates.Last() = false;
     }
     ConfirmedPlayerCount = 0;
+    bHasConfirmedLobbyRoster = false;
+    AssignGamepadsToLocalPlayers(false);
+    NotifyLobbyStateChanged();
 
     UE_LOG(
         LogTemp,
@@ -79,9 +98,140 @@ bool UCoopGameInstance::TryJoinNextPlayer()
     return true;
 }
 
+bool UCoopGameInstance::TryLeavePlayer(int32 PlayerIndex)
+{
+    if (!CanPlayerLeave(PlayerIndex))
+    {
+        return false;
+    }
+
+    const TArray<ULocalPlayer*>& Players = GetLocalPlayers();
+    ULocalPlayer* TargetPlayer = Players.IsValidIndex(PlayerIndex) ? Players[PlayerIndex] : nullptr;
+    if (!TargetPlayer)
+    {
+        return false;
+    }
+
+    if (!RemoveLocalPlayer(TargetPlayer))
+    {
+        return false;
+    }
+
+    if (PlayerReadyStates.IsValidIndex(PlayerIndex))
+    {
+        PlayerReadyStates.RemoveAt(PlayerIndex);
+    }
+    SyncReadyStatesWithJoinedPlayers();
+    ConfirmedPlayerCount = 0;
+    bHasConfirmedLobbyRoster = false;
+    AssignGamepadsToLocalPlayers(false);
+    NotifyLobbyStateChanged();
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("Local player %d left lobby. Local players count: %d"),
+        PlayerIndex,
+        GetNumLocalPlayers()
+    );
+
+    return true;
+}
+
+bool UCoopGameInstance::TryLeaveLastPlayer()
+{
+    return TryLeavePlayer(GetJoinedPlayerCount() - 1);
+}
+
+bool UCoopGameInstance::CanPlayerLeave(int32 PlayerIndex) const
+{
+    // Player 0 is the primary local player owning the menu/viewport and cannot be removed.
+    return PlayerIndex >= 1 && PlayerIndex < GetJoinedPlayerCount();
+}
+
+int32 UCoopGameInstance::FindJoinedPlayerIndexForInputDevice(FInputDeviceId DeviceId) const
+{
+    if (!DeviceId.IsValid())
+    {
+        return INDEX_NONE;
+    }
+
+    IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+    if (DeviceId == DeviceMapper.GetDefaultInputDevice())
+    {
+        return GetJoinedPlayerCount() > 0 ? 0 : INDEX_NONE;
+    }
+
+    const FPlatformUserId OwnerUser = DeviceMapper.GetUserForInputDevice(DeviceId);
+    const TArray<ULocalPlayer*>& Players = GetLocalPlayers();
+    for (int32 Index = 0; Index < Players.Num(); ++Index)
+    {
+        if (Players[Index] && Players[Index]->GetPlatformUserId() == OwnerUser)
+        {
+            return Index;
+        }
+    }
+
+    return INDEX_NONE;
+}
+
+int32 UCoopGameInstance::TryJoinOrResolvePlayerForInputDevice(FInputDeviceId DeviceId)
+{
+    const int32 ExistingIndex = FindJoinedPlayerIndexForInputDevice(DeviceId);
+    if (ExistingIndex != INDEX_NONE)
+    {
+        return ExistingIndex;
+    }
+
+    if (!TryJoinNextPlayer())
+    {
+        return INDEX_NONE;
+    }
+
+    const int32 NewIndex = GetJoinedPlayerCount() - 1;
+    const TArray<ULocalPlayer*>& Players = GetLocalPlayers();
+    if (DeviceId.IsValid() && Players.IsValidIndex(NewIndex) && Players[NewIndex])
+    {
+        IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+        if (DeviceId != DeviceMapper.GetDefaultInputDevice())
+        {
+            const FPlatformUserId TargetUser = Players[NewIndex]->GetPlatformUserId();
+            const FPlatformUserId CurrentUser = DeviceMapper.GetUserForInputDevice(DeviceId);
+            if (CurrentUser != TargetUser)
+            {
+                DeviceMapper.Internal_ChangeInputDeviceUserMapping(DeviceId, TargetUser, CurrentUser);
+            }
+        }
+    }
+
+    return NewIndex;
+}
+
 int32 UCoopGameInstance::GetJoinedPlayerCount() const
 {
     return GetNumLocalPlayers();
+}
+
+int32 UCoopGameInstance::GetReadyPlayerCount() const
+{
+    const int32 JoinedCount = GetJoinedPlayerCount();
+    int32 ReadyCount = 0;
+    for (int32 Index = 0; Index < JoinedCount; ++Index)
+    {
+        if (IsPlayerReady(Index))
+        {
+            ++ReadyCount;
+        }
+    }
+    return ReadyCount;
+}
+
+int32 UCoopGameInstance::GetPlayerControllerId(int32 PlayerIndex) const
+{
+    const TArray<ULocalPlayer*>& Players = GetLocalPlayers();
+    return Players.IsValidIndex(PlayerIndex) && Players[PlayerIndex]
+        ? Players[PlayerIndex]->GetControllerId()
+        : INDEX_NONE;
 }
 
 int32 UCoopGameInstance::GetLocalPlayerIndex(
@@ -124,8 +274,15 @@ bool UCoopGameInstance::SetPlayerReady(int32 PlayerIndex, bool bReady)
     if (!bReady)
     {
         ConfirmedPlayerCount = 0;
+        bHasConfirmedLobbyRoster = false;
     }
+    NotifyLobbyStateChanged();
     return true;
+}
+
+bool UCoopGameInstance::TogglePlayerReady(int32 PlayerIndex)
+{
+    return SetPlayerReady(PlayerIndex, !IsPlayerReady(PlayerIndex));
 }
 
 bool UCoopGameInstance::IsPlayerReady(int32 PlayerIndex) const
@@ -164,7 +321,10 @@ bool UCoopGameInstance::CanStartMatch() const
 void UCoopGameInstance::ResetLobbyReadiness()
 {
     PlayerReadyStates.Reset();
+    SyncReadyStatesWithJoinedPlayers();
     ConfirmedPlayerCount = 0;
+    bHasConfirmedLobbyRoster = false;
+    NotifyLobbyStateChanged();
 }
 
 bool UCoopGameInstance::ConfirmLobbyRoster()
@@ -172,6 +332,7 @@ bool UCoopGameInstance::ConfirmLobbyRoster()
     if (!CanStartMatch())
     {
         ConfirmedPlayerCount = 0;
+        bHasConfirmedLobbyRoster = false;
         return false;
     }
 
@@ -180,7 +341,15 @@ bool UCoopGameInstance::ConfirmLobbyRoster()
         GetEffectiveMinPlayers(),
         GetEffectiveMaxPlayers()
     );
+    bHasConfirmedLobbyRoster = true;
     return true;
+}
+
+bool UCoopGameInstance::HasConfirmedLobbyRoster() const
+{
+    const int32 EffectiveMin = GetEffectiveMinPlayers();
+    const int32 EffectiveMax = GetEffectiveMaxPlayers();
+    return bHasConfirmedLobbyRoster && ConfirmedPlayerCount >= EffectiveMin && ConfirmedPlayerCount <= EffectiveMax;
 }
 
 int32 UCoopGameInstance::ResolveArenaPlayerCount(int32 DefaultPlayerCount) const
@@ -188,7 +357,7 @@ int32 UCoopGameInstance::ResolveArenaPlayerCount(int32 DefaultPlayerCount) const
     const int32 EffectiveMin = GetEffectiveMinPlayers();
     const int32 EffectiveMax = GetEffectiveMaxPlayers();
 
-    if (ConfirmedPlayerCount >= EffectiveMin && ConfirmedPlayerCount <= EffectiveMax)
+    if (HasConfirmedLobbyRoster())
     {
         return ConfirmedPlayerCount;
     }
@@ -200,6 +369,123 @@ int32 UCoopGameInstance::ResolveArenaPlayerCount(int32 DefaultPlayerCount) const
     }
 
     return FMath::Clamp(DefaultPlayerCount, EffectiveMin, EffectiveMax);
+}
+
+bool UCoopGameInstance::SetSelectedMiniGame(const FString& InLevelMapPath, const FText& InMiniGameTitle)
+{
+    const FString TrimmedPath = InLevelMapPath.TrimStartAndEnd();
+    if (!IsValidMiniGameMapPath(TrimmedPath))
+    {
+        return false;
+    }
+
+    SelectedLevelMapPath = TrimmedPath;
+    SelectedMiniGameTitle = InMiniGameTitle.IsEmpty()
+        ? FText::FromString(FPackageName::GetShortName(TrimmedPath))
+        : InMiniGameTitle;
+    NotifyLobbyStateChanged();
+    return true;
+}
+
+void UCoopGameInstance::ClearSelectedMiniGame()
+{
+    SelectedLevelMapPath.Reset();
+    SelectedMiniGameTitle = FText::GetEmpty();
+    NotifyLobbyStateChanged();
+}
+
+bool UCoopGameInstance::HasValidSelectedMiniGame() const
+{
+    return IsValidMiniGameMapPath(SelectedLevelMapPath);
+}
+
+bool UCoopGameInstance::CanLaunchSelectedMiniGame() const
+{
+    return CanStartMatch() && HasValidSelectedMiniGame();
+}
+
+FText UCoopGameInstance::GetLobbyStartBlockedReason() const
+{
+    if (!HasValidSelectedMiniGame())
+    {
+        return FText::FromString(TEXT("Select an available mini-game (Cat Paws)"));
+    }
+
+    const int32 JoinedCount = GetJoinedPlayerCount();
+    const int32 EffectiveMin = GetEffectiveMinPlayers();
+    if (JoinedCount < EffectiveMin)
+    {
+        return FText::FromString(FString::Printf(
+            TEXT("Need at least %d players to start (%d / %d joined)"),
+            EffectiveMin,
+            JoinedCount,
+            EffectiveMin));
+    }
+
+    const int32 ReadyCount = GetReadyPlayerCount();
+    if (!CanStartMatch())
+    {
+        return FText::FromString(FString::Printf(
+            TEXT("Waiting for all players to ready up (%d / %d ready)"),
+            ReadyCount,
+            JoinedCount));
+    }
+
+    return FText::FromString(TEXT("All players ready — press Start Match"));
+}
+
+bool UCoopGameInstance::LaunchSelectedMiniGame(UObject* WorldContextObject)
+{
+    if (!WorldContextObject || !CanLaunchSelectedMiniGame())
+    {
+        return false;
+    }
+
+    if (!ConfirmLobbyRoster())
+    {
+        return false;
+    }
+
+    AssignGamepadsToLocalPlayers(false);
+    UGameplayStatics::OpenLevel(WorldContextObject, FName(*SelectedLevelMapPath), true);
+    return true;
+}
+
+void UCoopGameInstance::AssignGamepadsToLocalPlayers(bool bShowDebugOnScreen)
+{
+    // Pin connected gamepads deterministically to LocalPlayers[0..N-1] while keeping keyboard on player 0.
+    IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+    const TArray<ULocalPlayer*>& Players = GetLocalPlayers();
+
+    TArray<FInputDeviceId> Gamepads;
+    DeviceMapper.GetAllConnectedInputDevices(Gamepads);
+    Gamepads.Remove(DeviceMapper.GetDefaultInputDevice());
+    Gamepads.Sort([](const FInputDeviceId& A, const FInputDeviceId& B) { return A.GetId() < B.GetId(); });
+
+    FString Summary = FString::Printf(TEXT("RatRace: %d gamepad(s), %d player(s)"), Gamepads.Num(), Players.Num());
+    for (int32 i = 0; i < Gamepads.Num(); ++i)
+    {
+        if (!Players.IsValidIndex(i) || !Players[i])
+        {
+            Summary += FString::Printf(TEXT("\n  device %d -> no free player"), Gamepads[i].GetId());
+            continue;
+        }
+
+        const FPlatformUserId TargetUser = Players[i]->GetPlatformUserId();
+        const FPlatformUserId CurrentUser = DeviceMapper.GetUserForInputDevice(Gamepads[i]);
+        if (CurrentUser != TargetUser)
+        {
+            DeviceMapper.Internal_ChangeInputDeviceUserMapping(Gamepads[i], TargetUser, CurrentUser);
+        }
+        Summary += FString::Printf(TEXT("\n  device %d -> player %d (user %d, was %d)"),
+            Gamepads[i].GetId(), i, TargetUser.GetInternalId(), CurrentUser.GetInternalId());
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("%s"), *Summary);
+    if (bShowDebugOnScreen && GEngine)
+    {
+        GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Cyan, Summary);
+    }
 }
 
 int32 UCoopGameInstance::GetEffectiveMinPlayers() const
@@ -223,4 +509,25 @@ void UCoopGameInstance::SyncReadyStatesWithJoinedPlayers()
     {
         PlayerReadyStates.SetNum(JoinedCount);
     }
+}
+
+bool UCoopGameInstance::IsValidMiniGameMapPath(const FString& InLevelMapPath)
+{
+    const FString Trimmed = InLevelMapPath.TrimStartAndEnd();
+    if (Trimmed.IsEmpty())
+    {
+        return false;
+    }
+
+    if (Trimmed.StartsWith(TEXT("/")))
+    {
+        return FPackageName::IsValidLongPackageName(Trimmed) && FPackageName::DoesPackageExist(Trimmed);
+    }
+
+    return true;
+}
+
+void UCoopGameInstance::NotifyLobbyStateChanged()
+{
+    OnLobbyStateChanged.Broadcast();
 }

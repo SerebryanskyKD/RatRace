@@ -13,6 +13,9 @@
 | `RatRace.World.Tail.EliminatedTarget` | Запрет захвата выбывшей цели. Текущий дефект описан в [BUGS.md](BUGS.md) |
 | `RatRace.Task.Teab2b8c0ab4565c5.TelegraphToStrikeSequence` | Телеграф и удар «Кошачьих лап», границы зоны, коллизия и выбытие игроков |
 | `RatRace.Task.Teab2b8c0ab4565c5.CadenceAccelerationAndCleanup` | Ускорение ударов до минимального интервала, синхронное завершение раунда, отказ на слишком маленьком полу и повторный запуск во время удара |
+| `RatRace.Input.MenuToArenaRecovery` | Восстановление режима ввода (`IgnoreInput=false`, `MouseCaptureMode`, `MouseLockMode`, скрытие курсора), регистрация клавиатурных биндингов Enhanced Input, движение, прыжок, захват/освобождение хвоста, повторный матч и очистка `IMC` после перехода из `UIOnly`-меню с общим `UGameViewportClient` |
+| `RatRace.Menu.LobbyIntegrationAndStartGating` | Интеграция `URatRaceLobbySubsystem` с авторским `WBP_MainMenu`, обнаружение 5 карточек, выбор Cat Paws, присоединение/выход (включая середину списка и защиту хоста), готовность/отмена, блокировка кнопки старта и клавиши навигации |
+| `RatRace.World.FullGameLoop.TwoThreeFourPlayers` | Полный сквозной цикл для составов из 2, 3 и 4 игроков: `UIOnly`-меню → подтверждённый состав лобби → загрузка арены без автодобавления лишних игроков → совпадение цветов → 3 раунда с «Кошачьими лапами» → итоги матча → повторный матч |
 
 После сборки `RatRaceEditor Win64 Development` выберите ветку `RatRace` в окне Test Automation редактора или запустите `UnrealEditor-Cmd.exe` из PowerShell. Укажите внешний каталог для отчёта и журнала.
 

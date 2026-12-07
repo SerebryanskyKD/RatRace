@@ -84,10 +84,10 @@ ARatRaceGameMode::ARatRaceGameMode()
 	};
 
 	PlayerColors = {
-		FLinearColor(0.9f, 0.05f, 0.05f), // red
-		FLinearColor(0.05f, 0.2f, 0.9f),  // blue
-		FLinearColor(0.05f, 0.75f, 0.1f), // green
-		FLinearColor(0.95f, 0.8f, 0.05f), // yellow
+		UCoopGameInstance::GetDefaultPlayerColor(0),
+		UCoopGameInstance::GetDefaultPlayerColor(1),
+		UCoopGameInstance::GetDefaultPlayerColor(2),
+		UCoopGameInstance::GetDefaultPlayerColor(3),
 	};
 }
 
@@ -102,15 +102,20 @@ void ARatRaceGameMode::BeginPlay()
 	{
 		// One shared view: only player 0's view target is rendered, full screen.
 		Viewport->SetForceDisableSplitscreen(true);
+		// Ensure input is not left suppressed if traveling from a UIOnly main menu map.
+		Viewport->SetIgnoreInput(false);
 	}
 
 	UGameInstance* GameInstance = GetGameInstance();
+	const UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GameInstance);
+	const bool bFromConfirmedLobby = CoopGameInstance && CoopGameInstance->HasConfirmedLobbyRoster();
 	ActivePlayerCount = ResolveTargetPlayerCount();
 
-	// Player 0 already exists (created by the engine). Add the rest with ControllerId == index
-	// only when launching the arena directly without a full lobby roster already registered.
+	// When launching L_RatRace directly in the editor without a lobby, auto-fill up to NumLocalPlayers
+	// so solo testing still has a full debug match. When arriving from a confirmed lobby, preserve the
+	// exact agreed roster and never auto-create extra players beyond it.
 	const int32 ExistingLocalPlayers = GameInstance ? GameInstance->GetNumLocalPlayers() : 0;
-	if (ExistingLocalPlayers < ActivePlayerCount)
+	if (!bFromConfirmedLobby && ExistingLocalPlayers < ActivePlayerCount)
 	{
 		for (int32 ControllerId = 1; ControllerId < ActivePlayerCount; ++ControllerId)
 		{
@@ -164,10 +169,13 @@ void ARatRaceGameMode::AssignGamepadsToPlayers()
 {
 	bGamepadAssignmentDirty = false;
 
-	// Input events reach the local player whose FPlatformUserId owns the device. With Windows'
-	// default policy (PrimaryUserSharesKeyboardAndFirstGamepad) which user a pad lands on depends
-	// on connection order, so pads can end up sharing player 0. Pin them explicitly instead:
-	// keyboard stays with player 0, gamepads go to players 0..N-1 in connection order.
+	if (UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
+	{
+		CoopGameInstance->AssignGamepadsToLocalPlayers(bShowGamepadAssignment);
+		return;
+	}
+
+	// Fallback when running under a plain UGameInstance (e.g. unit test worlds).
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 	const TArray<ULocalPlayer*>& LocalPlayers = GetGameInstance()->GetLocalPlayers();
 
@@ -262,6 +270,15 @@ void ARatRaceGameMode::StartMatch()
 {
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+		{
+			RatPC->RestoreGameplayInputMode();
+		}
+	}
+
 	ActivePlayerCount = ResolveTargetPlayerCount();
 	PlayerScores.Init(0, ActivePlayerCount);
 	CurrentRound = 1;
