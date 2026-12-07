@@ -2,16 +2,20 @@
 
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
-#include "Engine/LocalPlayer.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Character.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
-#include "RatRaceGameMode.h"
 #include "RatRaceCharacter.h"
+#include "RatRaceGameMode.h"
 #include "RatRaceTailComponent.h"
+#include "Widgets/SViewport.h"
 
 ARatRacePlayerController::ARatRacePlayerController()
 {
@@ -23,7 +27,24 @@ void ARatRacePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	AddMappingContext();
+	RestoreGameplayInputMode();
 	ViewArenaCamera();
+}
+
+void ARatRacePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (MappingContext)
+	{
+		if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+			{
+				Subsystem->RemoveMappingContext(MappingContext);
+			}
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ARatRacePlayerController::ReceivedPlayer()
@@ -32,6 +53,91 @@ void ARatRacePlayerController::ReceivedPlayer()
 	// Controllers created by UGameplayStatics::CreatePlayer begin play *before* they get their
 	// ULocalPlayer, so the mapping context can only be added once the player arrives.
 	AddMappingContext();
+	RestoreGameplayInputMode();
+}
+
+void ARatRacePlayerController::RestoreGameplayInputMode()
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!LocalPlayer || LocalPlayer->GetLocalPlayerIndex() != 0)
+	{
+		return;
+	}
+
+	SetShowMouseCursor(false);
+
+	FInputModeGameOnly GameOnlyMode;
+	GameOnlyMode.SetConsumeCaptureMouseDown(false);
+	SetInputMode(GameOnlyMode);
+
+	UWorld* World = GetWorld();
+	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	if (!Viewport)
+	{
+		return;
+	}
+
+	// FInputModeUIOnly sets bIgnoreInput, NoCapture, and DoNotLock on the persistent UGameViewportClient
+	// which survives OpenLevel. FInputModeGameOnly::ApplyInputMode only clears these when SViewport exists,
+	// so reset them unconditionally before restoring Slate focus.
+	Viewport->SetIgnoreInput(false);
+	Viewport->SetMouseLockMode(EMouseLockMode::LockOnCapture);
+	Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+
+	if (FSlateApplication::IsInitialized() && World->IsGameWorld())
+	{
+		if (TSharedPtr<SViewport> ViewportWidget = Viewport->GetGameViewportWidget())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
+			FSlateApplication::Get().SetKeyboardFocus(ViewportWidget.ToSharedRef(), EFocusCause::SetDirectly);
+		}
+	}
+}
+
+bool ARatRacePlayerController::HasGameplayMappingContext() const
+{
+	if (!MappingContext)
+	{
+		return false;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!LocalPlayer)
+	{
+		return false;
+	}
+
+	const UEnhancedInputLocalPlayerSubsystem* Subsystem =
+		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer);
+	return Subsystem && Subsystem->HasMappingContext(MappingContext);
+}
+
+bool ARatRacePlayerController::HasKeyboardMappings() const
+{
+	if (!MappingContext)
+	{
+		return false;
+	}
+
+	bool bHasW = false;
+	bool bHasSpace = false;
+	bool bHasGrab = false;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		if (Mapping.Key == EKeys::W)
+		{
+			bHasW = true;
+		}
+		else if (Mapping.Key == EKeys::SpaceBar)
+		{
+			bHasSpace = true;
+		}
+		else if (Mapping.Key == EKeys::E)
+		{
+			bHasGrab = true;
+		}
+	}
+	return bHasW && bHasSpace && bHasGrab;
 }
 
 void ARatRacePlayerController::OnPossess(APawn* InPawn)
