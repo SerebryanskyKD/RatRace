@@ -6,6 +6,7 @@
 
 class UInputAction;
 class UInputMappingContext;
+class ULocalPlayer;
 class ARatRaceCharacter;
 struct FInputActionValue;
 
@@ -34,6 +35,11 @@ public:
 
 	bool HasKeyboardMappings() const;
 
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	bool RequestReturnToMainMenu();
+
+	bool HasReturnToMenuMappings() const;
+
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
@@ -56,6 +62,7 @@ private:
 	void HandleJumpCompleted();
 	void HandleGrabTriggered();
 	void HandleGrabCompleted();
+	void HandleReturnToMenuStarted();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> MoveAction;
@@ -67,7 +74,11 @@ private:
 	TObjectPtr<UInputAction> GrabAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ReturnToMenuAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
 
+	TWeakObjectPtr<ULocalPlayer> RegisteredLocalPlayer;
 	TWeakObjectPtr<ARatRaceCharacter> ControlledRat;
 };

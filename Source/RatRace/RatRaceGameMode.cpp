@@ -268,6 +268,7 @@ ACameraActor* ARatRaceGameMode::GetArenaCamera()
 
 void ARatRaceGameMode::StartMatch()
 {
+	bReturningToMainMenu = false;
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
 
@@ -375,12 +376,45 @@ void ARatRaceGameMode::ContinueAfterRoundResults()
 
 bool ARatRaceGameMode::StartNextMatch()
 {
-	if (MatchPhase != ERatRaceMatchPhase::MatchResults)
+	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu)
 	{
 		return false;
 	}
 
 	StartMatch();
+	return true;
+}
+
+bool ARatRaceGameMode::ReturnToMainMenu()
+{
+	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu)
+	{
+		return false;
+	}
+
+	UWorld* World = GetWorld();
+	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
+	if (!World || !UCoopGameInstance::IsValidMapPackagePath(TrimmedMapPath))
+	{
+		return false;
+	}
+
+	bReturningToMainMenu = true;
+	StopCatPawsHazards();
+	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
+	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
+
+	if (UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
+	{
+		if (!CoopGameInstance->ReturnToMainMenu(this, TrimmedMapPath))
+		{
+			bReturningToMainMenu = false;
+			return false;
+		}
+		return true;
+	}
+
+	UGameplayStatics::OpenLevel(this, FName(*TrimmedMapPath), true);
 	return true;
 }
 
@@ -515,6 +549,7 @@ FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
 		MatchWinners = GetMatchWinnerPlayerIndices();
 		State.OutcomeSummary = GetMatchWinnerSummary(*this);
 		State.RematchHint = FText::FromString(TEXT("Press A or Space to play again"));
+		State.ReturnToMenuHint = FText::FromString(TEXT("Press B, M, or Esc for Main Menu"));
 	}
 
 	State.Players.Reserve(State.ActivePlayerCount);
