@@ -202,6 +202,11 @@ EVisibility SRatRaceMatchHUD::GetCenterOverlayVisibility() const
 	return CenterOverlayBorder.IsValid() ? CenterOverlayBorder->GetVisibility() : EVisibility::Collapsed;
 }
 
+FText SRatRaceMatchHUD::GetOverlayHintText() const
+{
+	return OverlayHintText.IsValid() ? OverlayHintText->GetText() : FText::GetEmpty();
+}
+
 void SRatRaceMatchHUD::RebuildPlayerRoster(int32 PlayerCount)
 {
 	if (!RosterBox.IsValid())
@@ -414,8 +419,22 @@ void SRatRaceMatchHUD::RefreshWidgets()
 		}
 		if (OverlayHintText.IsValid())
 		{
-			OverlayHintText->SetText(HudState.RematchHint);
-			OverlayHintText->SetVisibility(HudState.RematchHint.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+			FString CombinedHints;
+			if (!HudState.RematchHint.IsEmpty())
+			{
+				CombinedHints = HudState.RematchHint.ToString();
+			}
+			if (!HudState.ReturnToMenuHint.IsEmpty())
+			{
+				if (!CombinedHints.IsEmpty())
+				{
+					CombinedHints += TEXT("\n");
+				}
+				CombinedHints += HudState.ReturnToMenuHint.ToString();
+			}
+
+			OverlayHintText->SetText(FText::FromString(CombinedHints));
+			OverlayHintText->SetVisibility(CombinedHints.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 		}
 	}
 

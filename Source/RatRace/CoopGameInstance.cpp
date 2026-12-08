@@ -7,6 +7,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 
 FLinearColor UCoopGameInstance::GetDefaultPlayerColor(int32 PlayerIndex)
 {
@@ -449,6 +450,50 @@ bool UCoopGameInstance::LaunchSelectedMiniGame(UObject* WorldContextObject)
     AssignGamepadsToLocalPlayers(false);
     UGameplayStatics::OpenLevel(WorldContextObject, FName(*SelectedLevelMapPath), true);
     return true;
+}
+
+bool UCoopGameInstance::ReturnToMainMenu(UObject* WorldContextObject, const FString& MainMenuMapPath)
+{
+    if (!WorldContextObject || !GEngine)
+    {
+        return false;
+    }
+
+    UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
+    if (!World)
+    {
+        return false;
+    }
+
+    const FString TrimmedPath = MainMenuMapPath.TrimStartAndEnd();
+    if (!IsValidMapPackagePath(TrimmedPath))
+    {
+        return false;
+    }
+
+    ResetLobbyReadiness();
+    UGameplayStatics::OpenLevel(WorldContextObject, FName(*TrimmedPath), true);
+    return true;
+}
+
+bool UCoopGameInstance::IsValidMapPackagePath(const FString& InLevelMapPath)
+{
+    const FString Trimmed = InLevelMapPath.TrimStartAndEnd();
+    if (Trimmed.IsEmpty())
+    {
+        return false;
+    }
+
+    if (Trimmed.StartsWith(TEXT("/")))
+    {
+        FString Filename;
+        return FPackageName::IsValidLongPackageName(Trimmed) &&
+            FPackageName::DoesPackageExist(Trimmed, &Filename) &&
+            FPaths::GetExtension(Filename, true) == FPackageName::GetMapPackageExtension();
+    }
+
+    FString ResolvedPackageName;
+    return FPackageName::SearchForPackageOnDisk(Trimmed, &ResolvedPackageName);
 }
 
 void UCoopGameInstance::AssignGamepadsToLocalPlayers(bool bShowDebugOnScreen)

@@ -89,6 +89,9 @@ struct RATRACE_API FRatRaceMatchHudState
 	FText RematchHint;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FText ReturnToMenuHint;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	bool bShowRulesOverlay = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
@@ -129,6 +132,18 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
 	bool StartNextMatch();
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
+	bool ReturnToMainMenu();
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	const FString& GetMainMenuMapPath() const { return MainMenuMapPath; }
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
+	void SetMainMenuMapPath(const FString& InMainMenuMapPath) { MainMenuMapPath = InMainMenuMapPath; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	bool IsReturningToMainMenu() const { return bReturningToMainMenu; }
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	ERatRaceMatchPhase GetMatchPhase() const { return MatchPhase; }
@@ -199,6 +214,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Match")
 	bool bShowMatchStatus = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Match")
+	FString MainMenuMapPath = TEXT("/Game/UI/Maps/L_MainMenu");
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|HUD")
 	FText RoundTitle;
 
@@ -264,6 +282,7 @@ private:
 	FTimerHandle RoundTimerHandle;
 
 	bool bMatchMovementLockApplied = false;
+	bool bReturningToMainMenu = false;
 
 	FDelegateHandle DeviceConnectionHandle;
 	TSharedPtr<class FRatRaceGamepadRouter> GamepadRouter;

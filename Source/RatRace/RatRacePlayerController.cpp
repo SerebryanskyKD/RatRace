@@ -35,7 +35,12 @@ void ARatRacePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (MappingContext)
 	{
-		if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+		ULocalPlayer* LocalPlayer = GetLocalPlayer();
+		if (!LocalPlayer)
+		{
+			LocalPlayer = RegisteredLocalPlayer.Get();
+		}
+		if (LocalPlayer)
 		{
 			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 			{
@@ -44,6 +49,7 @@ void ARatRacePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
+	RegisteredLocalPlayer.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -140,6 +146,55 @@ bool ARatRacePlayerController::HasKeyboardMappings() const
 	return bHasW && bHasSpace && bHasGrab;
 }
 
+bool ARatRacePlayerController::RequestReturnToMainMenu()
+{
+	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
+	{
+		return GameMode->ReturnToMainMenu();
+	}
+
+	return false;
+}
+
+bool ARatRacePlayerController::HasReturnToMenuMappings() const
+{
+	if (!MappingContext || !ReturnToMenuAction)
+	{
+		return false;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const bool bExpectKeyboardMappings = bKeyboardForFirstPlayer && LocalPlayer && LocalPlayer->GetLocalPlayerIndex() == 0;
+
+	bool bHasGamepadB = false;
+	bool bHasM = false;
+	bool bHasEscape = false;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		if (Mapping.Action != ReturnToMenuAction)
+		{
+			continue;
+		}
+
+		if (Mapping.Key == EKeys::Gamepad_FaceButton_Right)
+		{
+			bHasGamepadB = true;
+		}
+		else if (Mapping.Key == EKeys::M)
+		{
+			bHasM = true;
+		}
+		else if (Mapping.Key == EKeys::Escape)
+		{
+			bHasEscape = true;
+		}
+	}
+
+	return bExpectKeyboardMappings
+		? (bHasGamepadB && bHasM && bHasEscape)
+		: (bHasGamepadB && !bHasM && !bHasEscape);
+}
+
 void ARatRacePlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
@@ -164,6 +219,7 @@ void ARatRacePlayerController::SetupInputComponent()
 	EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &ARatRacePlayerController::HandleJumpCompleted);
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Triggered, this, &ARatRacePlayerController::HandleGrabTriggered);
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Completed, this, &ARatRacePlayerController::HandleGrabCompleted);
+	EnhancedInput->BindAction(ReturnToMenuAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandleReturnToMenuStarted);
 }
 
 void ARatRacePlayerController::CreateInputActions()
@@ -181,6 +237,9 @@ void ARatRacePlayerController::CreateInputActions()
 
 	GrabAction = NewObject<UInputAction>(this, TEXT("IA_Grab"));
 	GrabAction->ValueType = EInputActionValueType::Boolean;
+
+	ReturnToMenuAction = NewObject<UInputAction>(this, TEXT("IA_ReturnToMenu"));
+	ReturnToMenuAction->ValueType = EInputActionValueType::Boolean;
 }
 
 void ARatRacePlayerController::AddMappingContext()
@@ -213,6 +272,7 @@ void ARatRacePlayerController::AddMappingContext()
 
 		MappingContext->MapKey(JumpAction, EKeys::Gamepad_FaceButton_Bottom);
 		MappingContext->MapKey(GrabAction, EKeys::Gamepad_RightTrigger);
+		MappingContext->MapKey(ReturnToMenuAction, EKeys::Gamepad_FaceButton_Right);
 
 		// Keyboard always routes to the first local player, so only map it there.
 		if (bKeyboardForFirstPlayer && LocalPlayer->GetLocalPlayerIndex() == 0)
@@ -231,6 +291,8 @@ void ARatRacePlayerController::AddMappingContext()
 
 			MappingContext->MapKey(JumpAction, EKeys::SpaceBar);
 			MappingContext->MapKey(GrabAction, EKeys::E);
+			MappingContext->MapKey(ReturnToMenuAction, EKeys::M);
+			MappingContext->MapKey(ReturnToMenuAction, EKeys::Escape);
 		}
 	}
 
@@ -238,6 +300,7 @@ void ARatRacePlayerController::AddMappingContext()
 	{
 		Subsystem->AddMappingContext(MappingContext, 0);
 	}
+	RegisteredLocalPlayer = LocalPlayer;
 }
 
 void ARatRacePlayerController::ViewArenaCamera()
@@ -329,6 +392,11 @@ void ARatRacePlayerController::HandleGrabCompleted()
 			Tail->Release();
 		}
 	}
+}
+
+void ARatRacePlayerController::HandleReturnToMenuStarted()
+{
+	RequestReturnToMainMenu();
 }
 
 void ARatRacePlayerController::OnUnPossess()

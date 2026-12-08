@@ -104,6 +104,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Coop", meta = (WorldContext = "WorldContextObject"))
     bool LaunchSelectedMiniGame(UObject* WorldContextObject);
 
+    UFUNCTION(BlueprintCallable, Category = "Coop", meta = (WorldContext = "WorldContextObject"))
+    bool ReturnToMainMenu(UObject* WorldContextObject, const FString& MainMenuMapPath = TEXT("/Game/UI/Maps/L_MainMenu"));
+
+    static bool IsValidMapPackagePath(const FString& InLevelMapPath);
+
     UFUNCTION(BlueprintCallable, Category = "Coop")
     void AssignGamepadsToLocalPlayers(bool bShowDebugOnScreen = false);
 

@@ -21,6 +21,7 @@ public:
 
 	const FRatRaceMatchHudState& GetHudState() const { return HudState; }
 	EVisibility GetCenterOverlayVisibility() const;
+	FText GetOverlayHintText() const;
 
 private:
 	struct FPlayerCardWidgets
