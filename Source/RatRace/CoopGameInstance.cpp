@@ -10,6 +10,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "UObject/UnrealType.h"
 #include "RatRaceGameMode.h"
 #include "RatRaceHUD.h"
 #include "RatRacePlayerController.h"
@@ -523,6 +524,112 @@ bool UCoopGameInstance::ReturnToMainMenu(UObject* WorldContextObject, const FStr
     return true;
 }
 
+void UCoopGameInstance::Init()
+{
+    Super::Init();
+    NormalizeBundledMediaSources();
+}
+
+FString UCoopGameInstance::NormalizeMovieFilePath(const FString& InFilePath)
+{
+    FString Normalized = InFilePath.TrimStartAndEnd();
+    if (Normalized.IsEmpty())
+    {
+        return FString();
+    }
+
+    if (Normalized.StartsWith(TEXT("file://"), ESearchCase::IgnoreCase))
+    {
+        Normalized.RightChopInline(7);
+    }
+
+    Normalized.ReplaceInline(TEXT("\\"), TEXT("/"));
+
+    if (Normalized.StartsWith(TEXT("./Movies/"), ESearchCase::IgnoreCase))
+    {
+        return TEXT("./Movies/") + Normalized.Mid(9);
+    }
+
+    if (Normalized.StartsWith(TEXT("Movies/"), ESearchCase::IgnoreCase))
+    {
+        return TEXT("./Movies/") + Normalized.Mid(7);
+    }
+
+    const FString ContentMoviesMarker = TEXT("/Content/Movies/");
+    const int32 MarkerIdx = Normalized.Find(ContentMoviesMarker, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+    if (MarkerIdx != INDEX_NONE)
+    {
+        const FString RelativeSubPath = Normalized.Mid(MarkerIdx + ContentMoviesMarker.Len());
+        if (!RelativeSubPath.IsEmpty())
+        {
+            return TEXT("./Movies/") + RelativeSubPath;
+        }
+    }
+
+    const FString MoviesMarker = TEXT("/Movies/");
+    const int32 MoviesIdx = Normalized.Find(MoviesMarker, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+    if (MoviesIdx != INDEX_NONE)
+    {
+        const FString RelativeSubPath = Normalized.Mid(MoviesIdx + MoviesMarker.Len());
+        if (!RelativeSubPath.IsEmpty())
+        {
+            return TEXT("./Movies/") + RelativeSubPath;
+        }
+    }
+
+    return Normalized;
+}
+
+bool UCoopGameInstance::NormalizeBundledMediaSources()
+{
+    static const TCHAR* MenuBackgroundMediaSourcePath =
+        TEXT("/Game/UI/Media/51f1949d-6bd9-4c27-9bd0-db6afb5e88e9.51f1949d-6bd9-4c27-9bd0-db6afb5e88e9");
+
+    UObject* MediaSource = StaticLoadObject(UObject::StaticClass(), nullptr, MenuBackgroundMediaSourcePath);
+    if (!MediaSource)
+    {
+        return false;
+    }
+
+    FStrProperty* FilePathProp = FindFProperty<FStrProperty>(MediaSource->GetClass(), TEXT("FilePath"));
+    if (!FilePathProp)
+    {
+        return false;
+    }
+
+    const FString CurrentPath = FilePathProp->GetPropertyValue_InContainer(MediaSource);
+    const FString NormalizedPath = NormalizeMovieFilePath(CurrentPath);
+    if (NormalizedPath.IsEmpty() || !NormalizedPath.StartsWith(TEXT("./Movies/")))
+    {
+        return false;
+    }
+
+    const FString ResolvedDiskPath = FPaths::ConvertRelativePathToFull(
+        FPaths::ProjectContentDir(),
+        NormalizedPath.RightChop(2));
+    if (!FPaths::FileExists(ResolvedDiskPath))
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("Bundled movie file not found at normalized path: %s"),
+            *ResolvedDiskPath);
+        return false;
+    }
+
+    if (CurrentPath != NormalizedPath)
+    {
+        FilePathProp->SetPropertyValue_InContainer(MediaSource, NormalizedPath);
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("Normalized menu media source FilePath to project-relative path: %s"),
+            *NormalizedPath);
+    }
+
+    return true;
+}
+
 bool UCoopGameInstance::IsValidMapPackagePath(const FString& InLevelMapPath)
 {
     const FString Trimmed = InLevelMapPath.TrimStartAndEnd();
@@ -533,9 +640,19 @@ bool UCoopGameInstance::IsValidMapPackagePath(const FString& InLevelMapPath)
 
     if (Trimmed.StartsWith(TEXT("/")))
     {
+        if (!FPackageName::IsValidLongPackageName(Trimmed))
+        {
+            return false;
+        }
+
         FString Filename;
-        return FPackageName::IsValidLongPackageName(Trimmed) &&
-            FPackageName::DoesPackageExist(Trimmed, &Filename) &&
+        if (!FPackageName::DoesPackageExist(Trimmed, &Filename))
+        {
+            return false;
+        }
+
+        // In packaged IoStore/Pak builds, DoesPackageExist can succeed with an empty disk filename.
+        return Filename.IsEmpty() ||
             FPaths::GetExtension(Filename, true) == FPackageName::GetMapPackageExtension();
     }
 
