@@ -24,6 +24,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RatRace|HUD")
 	void RefreshHudState();
 
+	/** Immediately unmounts the match HUD, clears cached state, and suppresses remounting until destruction. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|HUD")
+	void PrepareForMainMenuReturn();
+
 	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
 	const FRatRaceMatchHudState& GetCachedHudState() const { return CachedHudState; }
 
@@ -43,4 +47,5 @@ private:
 	TSharedPtr<SRatRaceMatchHUD> MatchHudWidget;
 	TWeakObjectPtr<UGameViewportClient> MountedViewport;
 	bool bIsHudWidgetMounted = false;
+	bool bSuppressHudMount = false;
 };

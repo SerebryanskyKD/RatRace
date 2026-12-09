@@ -33,23 +33,7 @@ void ARatRacePlayerController::BeginPlay()
 
 void ARatRacePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (MappingContext)
-	{
-		ULocalPlayer* LocalPlayer = GetLocalPlayer();
-		if (!LocalPlayer)
-		{
-			LocalPlayer = RegisteredLocalPlayer.Get();
-		}
-		if (LocalPlayer)
-		{
-			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
-			{
-				Subsystem->RemoveMappingContext(MappingContext);
-			}
-		}
-	}
-
-	RegisteredLocalPlayer.Reset();
+	CleanupGameplayInput();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -97,6 +81,73 @@ void ARatRacePlayerController::RestoreGameplayInputMode()
 			FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
 			FSlateApplication::Get().SetKeyboardFocus(ViewportWidget.ToSharedRef(), EFocusCause::SetDirectly);
 		}
+	}
+}
+
+void ARatRacePlayerController::CleanupGameplayInput()
+{
+	if (MappingContext)
+	{
+		ULocalPlayer* LocalPlayer = GetLocalPlayer();
+		if (!LocalPlayer)
+		{
+			LocalPlayer = RegisteredLocalPlayer.Get();
+		}
+		if (LocalPlayer)
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+			{
+				Subsystem->RemoveMappingContext(MappingContext);
+			}
+		}
+	}
+
+	RegisteredLocalPlayer.Reset();
+	ResetIgnoreMoveInput();
+
+	ARatRaceCharacter* PawnRat = Cast<ARatRaceCharacter>(GetPawn());
+	if (PawnRat)
+	{
+		if (URatRaceTailComponent* Tail = PawnRat->GetTail())
+		{
+			Tail->Release();
+		}
+	}
+
+	if (ARatRaceCharacter* TrackedRat = ControlledRat.Get())
+	{
+		if (TrackedRat != PawnRat)
+		{
+			if (URatRaceTailComponent* Tail = TrackedRat->GetTail())
+			{
+				Tail->Release();
+			}
+		}
+	}
+}
+
+void ARatRacePlayerController::PrepareForMainMenuReturn()
+{
+	CleanupGameplayInput();
+
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!LocalPlayer || LocalPlayer->GetLocalPlayerIndex() != 0)
+	{
+		return;
+	}
+
+	SetShowMouseCursor(true);
+
+	FInputModeUIOnly UIOnlyMode;
+	UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(UIOnlyMode);
+
+	UWorld* World = GetWorld();
+	if (UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr)
+	{
+		Viewport->SetIgnoreInput(true);
+		Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+		Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
 	}
 }
 

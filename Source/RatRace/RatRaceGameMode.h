@@ -136,6 +136,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
 	bool ReturnToMainMenu();
 
+	/** Immediately stops hazards/timers, unregisters gamepad routing, and cleans up arena HUD and controllers. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
+	void PrepareForMainMenuReturn();
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Input")
+	bool HasActiveGamepadRouter() const { return GamepadRouter.IsValid(); }
+
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	const FString& GetMainMenuMapPath() const { return MainMenuMapPath; }
 
@@ -261,6 +268,8 @@ private:
 	void ResetPlayersForRound();
 	bool StartCatPawsHazards();
 	void StopCatPawsHazards();
+	void CleanupArenaInputAndSession();
+	void CleanupArenaControllersAndHud();
 	void AwardRoundPoints();
 
 	UPROPERTY(Transient)
