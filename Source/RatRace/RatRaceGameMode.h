@@ -249,7 +249,7 @@ protected:
 
 	/** Print the gamepad -> player assignment and live pad input on screen. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Debug")
-	bool bShowGamepadAssignment = true;
+	bool bShowGamepadAssignment = false;
 
 private:
 	/** Maps the N-th connected gamepad to the N-th local player's platform user. */

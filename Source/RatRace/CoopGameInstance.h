@@ -107,7 +107,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Coop", meta = (WorldContext = "WorldContextObject"))
     bool ReturnToMainMenu(UObject* WorldContextObject, const FString& MainMenuMapPath = TEXT("/Game/UI/Maps/L_MainMenu"));
 
+    virtual void Init() override;
+
     static bool IsValidMapPackagePath(const FString& InLevelMapPath);
+    static FString NormalizeMovieFilePath(const FString& InFilePath);
+    static bool NormalizeBundledMediaSources();
 
     UFUNCTION(BlueprintCallable, Category = "Coop")
     void AssignGamepadsToLocalPlayers(bool bShowDebugOnScreen = false);
