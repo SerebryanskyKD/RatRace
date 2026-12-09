@@ -159,15 +159,21 @@ void URatRaceLobbySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void URatRaceLobbySubsystem::Deinitialize()
 {
+	DetachFromMainMenu();
+	Super::Deinitialize();
+}
+
+void URatRaceLobbySubsystem::DetachFromMainMenu()
+{
 	UnregisterInputProcessor();
 
-	if (UCoopGameInstance* CoopGI = GetCoopGameInstance())
+	if (LobbyStateChangedHandle.IsValid())
 	{
-		if (LobbyStateChangedHandle.IsValid())
+		if (UCoopGameInstance* CoopGI = GetCoopGameInstance())
 		{
 			CoopGI->OnLobbyStateChanged.Remove(LobbyStateChangedHandle);
-			LobbyStateChangedHandle.Reset();
 		}
+		LobbyStateChangedHandle.Reset();
 	}
 
 	ActionRelays.Reset();
@@ -188,11 +194,10 @@ void URatRaceLobbySubsystem::Deinitialize()
 	JoinPlayerButtonLabel.Reset();
 	StartMatchButton.Reset();
 	StartMatchButtonLabel.Reset();
+	TransientNoticeText = FText::GetEmpty();
 	SelectedCardIndex = INDEX_NONE;
 	LastObservedPageIndex = INDEX_NONE;
 	bAttachedToMenu = false;
-
-	Super::Deinitialize();
 }
 
 void URatRaceLobbySubsystem::Tick(float DeltaTime)
@@ -214,8 +219,7 @@ void URatRaceLobbySubsystem::Tick(float DeltaTime)
 
 	if (!MainMenuWidget.IsValid())
 	{
-		UnregisterInputProcessor();
-		bAttachedToMenu = false;
+		DetachFromMainMenu();
 		return;
 	}
 
@@ -257,7 +261,7 @@ UUserWidget* URatRaceLobbySubsystem::FindLiveMainMenuWidget() const
 	for (TObjectIterator<UUserWidget> It; It; ++It)
 	{
 		UUserWidget* Widget = *It;
-		if (!Widget || Widget->HasAnyFlags(RF_ClassDefaultObject) || Widget->GetWorld() != World)
+		if (!IsValid(Widget) || Widget->HasAnyFlags(RF_ClassDefaultObject) || Widget->GetWorld() != World)
 		{
 			continue;
 		}
@@ -273,7 +277,7 @@ UUserWidget* URatRaceLobbySubsystem::FindLiveMainMenuWidget() const
 
 bool URatRaceLobbySubsystem::AttachToMainMenu(UUserWidget* InMenuWidget)
 {
-	if (!InMenuWidget || !InMenuWidget->WidgetTree)
+	if (!IsValid(InMenuWidget) || !InMenuWidget->WidgetTree)
 	{
 		return false;
 	}
@@ -281,21 +285,25 @@ bool URatRaceLobbySubsystem::AttachToMainMenu(UUserWidget* InMenuWidget)
 	if (bAttachedToMenu && MainMenuWidget.Get() == InMenuWidget)
 	{
 		RefreshLobbyUI();
+		FocusActivePageDefaultWidget();
 		return true;
 	}
+
+	UCanvasPanel* CandidatePageLevelsCanvas = Cast<UCanvasPanel>(InMenuWidget->WidgetTree->FindWidget(TEXT("Page_Levels")));
+	if (!CandidatePageLevelsCanvas)
+	{
+		return false;
+	}
+
+	DetachFromMainMenu();
 
 	MainMenuWidget = InMenuWidget;
 	PageSwitcher = Cast<UWidgetSwitcher>(InMenuWidget->WidgetTree->FindWidget(TEXT("PageSwitcher")));
 	OpenLevelsButton = Cast<UButton>(InMenuWidget->WidgetTree->FindWidget(TEXT("Btn_OpenLevels")));
-	PageLevelsCanvas = Cast<UCanvasPanel>(InMenuWidget->WidgetTree->FindWidget(TEXT("Page_Levels")));
+	PageLevelsCanvas = CandidatePageLevelsCanvas;
 	BackLevelsButton = Cast<UButton>(InMenuWidget->WidgetTree->FindWidget(TEXT("Btn_Back_Levels")));
 	LevelScrollBox = Cast<UScrollBox>(InMenuWidget->WidgetTree->FindWidget(TEXT("LevelScroll")));
 	LevelCardWrapBox = Cast<UWrapBox>(InMenuWidget->WidgetTree->FindWidget(TEXT("LevelCardWrap")));
-
-	if (!PageLevelsCanvas.IsValid())
-	{
-		return false;
-	}
 
 	if (UCoopGameInstance* CoopGI = GetCoopGameInstance())
 	{
@@ -413,7 +421,61 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 
 	if (UBorder* ExistingPanel = Cast<UBorder>(Menu->WidgetTree->FindWidget(TEXT("RatRaceLobbyPanel"))))
 	{
+		UWidgetTree* Tree = Menu->WidgetTree;
 		LobbyPanelRoot = ExistingPanel;
+		LobbyHeaderText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_LobbyHeader")));
+		SelectedMiniGameText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_SelectedMiniGame")));
+		LobbyStatusText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_LobbyStatus")));
+		JoinPlayerButton = Cast<UButton>(Tree->FindWidget(TEXT("Btn_LobbyJoinPlayer")));
+		JoinPlayerButtonLabel = Cast<UTextBlock>(Tree->FindWidget(TEXT("Label_LobbyJoinPlayer")));
+		StartMatchButton = Cast<UButton>(Tree->FindWidget(TEXT("Btn_LobbyStartMatch")));
+		StartMatchButtonLabel = Cast<UTextBlock>(Tree->FindWidget(TEXT("Label_LobbyStartMatch")));
+
+		if (UButton* JoinBtn = JoinPlayerButton.Get())
+		{
+			JoinBtn->OnClicked.Clear();
+			URatRaceLobbyActionRelay* JoinRelay = CreateRelay(ERatRaceLobbyButtonAction::JoinNextPlayer, INDEX_NONE);
+			JoinBtn->OnClicked.AddDynamic(JoinRelay, &URatRaceLobbyActionRelay::HandleClicked);
+		}
+
+		if (UButton* StartBtn = StartMatchButton.Get())
+		{
+			StartBtn->OnClicked.Clear();
+			URatRaceLobbyActionRelay* StartRelay = CreateRelay(ERatRaceLobbyButtonAction::StartMatch, INDEX_NONE);
+			StartBtn->OnClicked.AddDynamic(StartRelay, &URatRaceLobbyActionRelay::HandleClicked);
+		}
+
+		LobbySlots.Reset();
+		LobbySlots.Reserve(RatRaceLobbyUI::MaxLobbySlots);
+		for (int32 SlotIndex = 0; SlotIndex < RatRaceLobbyUI::MaxLobbySlots; ++SlotIndex)
+		{
+			FLobbySlotWidgets SlotWidgets;
+			SlotWidgets.CardBorder = Cast<UBorder>(Tree->FindWidget(*FString::Printf(TEXT("LobbySlotBorder_%d"), SlotIndex)));
+			SlotWidgets.ColorSwatch = Cast<UBorder>(Tree->FindWidget(*FString::Printf(TEXT("LobbySlotColor_%d"), SlotIndex)));
+			SlotWidgets.PlayerNameText = Cast<UTextBlock>(Tree->FindWidget(*FString::Printf(TEXT("Text_LobbyPlayerName_%d"), SlotIndex)));
+			SlotWidgets.DeviceText = Cast<UTextBlock>(Tree->FindWidget(*FString::Printf(TEXT("Text_LobbyPlayerDevice_%d"), SlotIndex)));
+			SlotWidgets.StatusText = Cast<UTextBlock>(Tree->FindWidget(*FString::Printf(TEXT("Text_LobbyPlayerStatus_%d"), SlotIndex)));
+			SlotWidgets.ReadyButton = Cast<UButton>(Tree->FindWidget(*FString::Printf(TEXT("Btn_LobbyReady_%d"), SlotIndex)));
+			SlotWidgets.ReadyButtonLabel = Cast<UTextBlock>(Tree->FindWidget(*FString::Printf(TEXT("Label_LobbyReady_%d"), SlotIndex)));
+			SlotWidgets.LeaveButton = Cast<UButton>(Tree->FindWidget(*FString::Printf(TEXT("Btn_LobbyLeave_%d"), SlotIndex)));
+
+			if (UButton* ReadyBtn = SlotWidgets.ReadyButton.Get())
+			{
+				ReadyBtn->OnClicked.Clear();
+				URatRaceLobbyActionRelay* ReadyRelay = CreateRelay(ERatRaceLobbyButtonAction::TogglePlayerReady, SlotIndex);
+				ReadyBtn->OnClicked.AddDynamic(ReadyRelay, &URatRaceLobbyActionRelay::HandleClicked);
+			}
+
+			if (UButton* LeaveBtn = SlotWidgets.LeaveButton.Get())
+			{
+				LeaveBtn->OnClicked.Clear();
+				URatRaceLobbyActionRelay* LeaveRelay = CreateRelay(ERatRaceLobbyButtonAction::LeavePlayer, SlotIndex);
+				LeaveBtn->OnClicked.AddDynamic(LeaveRelay, &URatRaceLobbyActionRelay::HandleClicked);
+			}
+
+			LobbySlots.Add(MoveTemp(SlotWidgets));
+		}
+
 		return;
 	}
 
@@ -933,10 +995,39 @@ void URatRaceLobbySubsystem::RefreshMiniGameCardVisuals()
 	}
 }
 
-void URatRaceLobbySubsystem::FocusActivePageDefaultWidget()
+void URatRaceLobbySubsystem::RestoreMenuInputMode(UWidget* FocusTarget)
 {
 	UWorld* World = GetWorld();
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (PC)
+	{
+		PC->ResetIgnoreMoveInput();
+		PC->SetShowMouseCursor(true);
+
+		FInputModeUIOnly UIOnlyMode;
+		UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		if (FocusTarget)
+		{
+			UIOnlyMode.SetWidgetToFocus(FocusTarget->TakeWidget());
+		}
+		PC->SetInputMode(UIOnlyMode);
+	}
+
+	if (UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr)
+	{
+		Viewport->SetIgnoreInput(true);
+		Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+		Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+	}
+
+	if (FocusTarget)
+	{
+		FocusTarget->SetKeyboardFocus();
+	}
+}
+
+void URatRaceLobbySubsystem::FocusActivePageDefaultWidget()
+{
 	UWidget* FocusTarget = nullptr;
 
 	const int32 ActivePage = PageSwitcher.IsValid() ? PageSwitcher->GetActiveWidgetIndex() : RatRaceLobbyUI::MainPageIndex;
@@ -964,21 +1055,7 @@ void URatRaceLobbySubsystem::FocusActivePageDefaultWidget()
 		}
 	}
 
-	if (!FocusTarget)
-	{
-		return;
-	}
-
-	if (PC)
-	{
-		PC->SetShowMouseCursor(true);
-		FInputModeUIOnly UIOnlyMode;
-		UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		UIOnlyMode.SetWidgetToFocus(FocusTarget->TakeWidget());
-		PC->SetInputMode(UIOnlyMode);
-	}
-
-	FocusTarget->SetKeyboardFocus();
+	RestoreMenuInputMode(FocusTarget);
 }
 
 bool URatRaceLobbySubsystem::SelectMiniGameCard(int32 CardIndex)

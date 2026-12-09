@@ -30,6 +30,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
 	void RestoreGameplayInputMode();
 
+	/** Removes gameplay Enhanced Input mapping context, clears movement lock, and releases any active tail grab. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	void CleanupGameplayInput();
+
+	/** Cleans up arena gameplay input and restores menu UIOnly cursor/viewport flags for player 0. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	void PrepareForMainMenuReturn();
+
 	UFUNCTION(BlueprintPure, Category = "RatRace|Input")
 	bool HasGameplayMappingContext() const;
 

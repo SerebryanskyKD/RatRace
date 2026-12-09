@@ -147,15 +147,7 @@ void ARatRaceGameMode::BeginPlay()
 
 void ARatRaceGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	StopCatPawsHazards();
-	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
-	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
-	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
-	if (GamepadRouter.IsValid() && FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Get().UnregisterInputPreProcessor(GamepadRouter);
-	}
-	GamepadRouter.Reset();
+	CleanupArenaInputAndSession();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -214,6 +206,11 @@ void ARatRaceGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (bReturningToMainMenu)
+	{
+		return;
+	}
+
 	if (bGamepadAssignmentDirty)
 	{
 		AssignGamepadsToPlayers();
@@ -268,7 +265,11 @@ ACameraActor* ARatRaceGameMode::GetArenaCamera()
 
 void ARatRaceGameMode::StartMatch()
 {
-	bReturningToMainMenu = false;
+	if (bReturningToMainMenu)
+	{
+		return;
+	}
+
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
 
@@ -394,15 +395,12 @@ bool ARatRaceGameMode::ReturnToMainMenu()
 
 	UWorld* World = GetWorld();
 	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
-	if (!World || !UCoopGameInstance::IsValidMapPackagePath(TrimmedMapPath))
+	if (!World || !GEngine || !UCoopGameInstance::IsValidMapPackagePath(TrimmedMapPath))
 	{
 		return false;
 	}
 
-	bReturningToMainMenu = true;
-	StopCatPawsHazards();
-	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
-	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
+	PrepareForMainMenuReturn();
 
 	if (UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
 	{
@@ -414,8 +412,31 @@ bool ARatRaceGameMode::ReturnToMainMenu()
 		return true;
 	}
 
+	if (APlayerController* PrimaryPC = World->GetFirstPlayerController())
+	{
+		PrimaryPC->ResetIgnoreMoveInput();
+		PrimaryPC->SetShowMouseCursor(true);
+		FInputModeUIOnly UIOnlyMode;
+		UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PrimaryPC->SetInputMode(UIOnlyMode);
+	}
+
+	if (UGameViewportClient* Viewport = World->GetGameViewport())
+	{
+		Viewport->SetIgnoreInput(true);
+		Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+		Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+	}
+
 	UGameplayStatics::OpenLevel(this, FName(*TrimmedMapPath), true);
 	return true;
+}
+
+void ARatRaceGameMode::PrepareForMainMenuReturn()
+{
+	bReturningToMainMenu = true;
+	CleanupArenaInputAndSession();
+	CleanupArenaControllersAndHud();
 }
 
 void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
@@ -691,6 +712,63 @@ void ARatRaceGameMode::StopCatPawsHazards()
 		CatPawsHazard->StopHazards();
 		CatPawsHazard->Destroy();
 		CatPawsHazard = nullptr;
+	}
+}
+
+void ARatRaceGameMode::CleanupArenaInputAndSession()
+{
+	StopCatPawsHazards();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PhaseTimerHandle);
+		World->GetTimerManager().ClearTimer(RoundTimerHandle);
+	}
+
+	if (DeviceConnectionHandle.IsValid())
+	{
+		IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
+		DeviceConnectionHandle.Reset();
+	}
+	bGamepadAssignmentDirty = false;
+
+	if (GamepadRouter.IsValid())
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(GamepadRouter);
+		}
+		GamepadRouter.Reset();
+	}
+
+	bMatchMovementLockApplied = false;
+}
+
+void ARatRaceGameMode::CleanupArenaControllersAndHud()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+	{
+		if (ARatRaceHUD* RatHud = *It)
+		{
+			RatHud->PrepareForMainMenuReturn();
+		}
+	}
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+		{
+			RatPC->PrepareForMainMenuReturn();
+		}
+		else if (APlayerController* PC = It->Get())
+		{
+			PC->ResetIgnoreMoveInput();
+		}
 	}
 }
 

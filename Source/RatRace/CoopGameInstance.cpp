@@ -2,12 +2,17 @@
 #include "CoopGameInstance.h"
 
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "RatRaceGameMode.h"
+#include "RatRaceHUD.h"
+#include "RatRacePlayerController.h"
 
 FLinearColor UCoopGameInstance::GetDefaultPlayerColor(int32 PlayerIndex)
 {
@@ -471,7 +476,49 @@ bool UCoopGameInstance::ReturnToMainMenu(UObject* WorldContextObject, const FStr
         return false;
     }
 
+    if (ARatRaceGameMode* ArenaGameMode = World->GetAuthGameMode<ARatRaceGameMode>())
+    {
+        ArenaGameMode->PrepareForMainMenuReturn();
+    }
+
+    for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+    {
+        if (ARatRaceHUD* RatHud = *It)
+        {
+            RatHud->PrepareForMainMenuReturn();
+        }
+    }
+
+    for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+    {
+        if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+        {
+            RatPC->PrepareForMainMenuReturn();
+        }
+        else if (APlayerController* PC = It->Get())
+        {
+            PC->ResetIgnoreMoveInput();
+        }
+    }
+
+    if (APlayerController* PrimaryPC = World->GetFirstPlayerController())
+    {
+        PrimaryPC->ResetIgnoreMoveInput();
+        PrimaryPC->SetShowMouseCursor(true);
+        FInputModeUIOnly UIOnlyMode;
+        UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        PrimaryPC->SetInputMode(UIOnlyMode);
+    }
+
+    if (UGameViewportClient* Viewport = World->GetGameViewport())
+    {
+        Viewport->SetIgnoreInput(true);
+        Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+        Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+    }
+
     ResetLobbyReadiness();
+    AssignGamepadsToLocalPlayers(false);
     UGameplayStatics::OpenLevel(WorldContextObject, FName(*TrimmedPath), true);
     return true;
 }

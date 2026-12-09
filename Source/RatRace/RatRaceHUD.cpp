@@ -32,6 +32,14 @@ void ARatRaceHUD::BeginPlay()
 void ARatRaceHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	const UWorld* World = GetWorld();
+	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
+	if (bSuppressHudMount || !GameMode || GameMode->IsReturningToMainMenu())
+	{
+		UnmountHudWidget();
+		return;
+	}
+
 	RefreshHudState();
 	if (!bIsHudWidgetMounted)
 	{
@@ -41,14 +49,22 @@ void ARatRaceHUD::Tick(float DeltaSeconds)
 
 void ARatRaceHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bSuppressHudMount = true;
 	UnmountHudWidget();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ARatRaceHUD::PrepareForMainMenuReturn()
+{
+	bSuppressHudMount = true;
+	UnmountHudWidget();
 }
 
 void ARatRaceHUD::RefreshHudState()
 {
 	const UWorld* World = GetWorld();
-	if (const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
+	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
+	if (!bSuppressHudMount && GameMode && !GameMode->IsReturningToMainMenu())
 	{
 		CachedHudState = GameMode->BuildMatchHudState();
 	}
@@ -73,13 +89,19 @@ bool ARatRaceHUD::IsPrimaryLocalPlayerHUD() const
 
 void ARatRaceHUD::TryMountHudWidget()
 {
-	if (bIsHudWidgetMounted || !IsPrimaryLocalPlayerHUD() || !FSlateApplication::IsInitialized())
+	if (bSuppressHudMount || bIsHudWidgetMounted || !IsPrimaryLocalPlayerHUD() || !FSlateApplication::IsInitialized())
 	{
 		return;
 	}
 
 	UWorld* World = GetWorld();
-	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
+	if (!GameMode || GameMode->IsReturningToMainMenu())
+	{
+		return;
+	}
+
+	UGameViewportClient* Viewport = World->GetGameViewport();
 	if (!HasViewportOverlay(Viewport))
 	{
 		return;
@@ -109,4 +131,6 @@ void ARatRaceHUD::UnmountHudWidget()
 
 	MountedViewport.Reset();
 	bIsHudWidgetMounted = false;
+	CachedHudState = FRatRaceMatchHudState();
+	CachedHudState.bVisible = false;
 }

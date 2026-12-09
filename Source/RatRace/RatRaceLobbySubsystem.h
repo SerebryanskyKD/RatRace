@@ -10,6 +10,7 @@ class UCanvasPanel;
 class UScrollBox;
 class UTextBlock;
 class UUserWidget;
+class UWidget;
 class UWidgetSwitcher;
 class UWrapBox;
 class UCoopGameInstance;
@@ -64,7 +65,17 @@ public:
 	/** Attaches lobby UI and input hooks to an authored WBP_MainMenu instance. */
 	bool AttachToMainMenu(UUserWidget* InMenuWidget);
 
+	/** Detaches from any current WBP_MainMenu, unsubscribing delegates, Slate input processor, and clearing cached refs. */
+	void DetachFromMainMenu();
+
+	/** Unconditionally restores UIOnly cursor/viewport input flags for the menu, optionally focusing a widget. */
+	void RestoreMenuInputMode(UWidget* FocusTarget = nullptr);
+
 	bool IsAttachedToMainMenu() const { return bAttachedToMenu && MainMenuWidget.IsValid(); }
+	bool HasRegisteredInputProcessor() const { return InputProcessor.IsValid(); }
+	bool HasLobbyStateChangedBinding() const { return LobbyStateChangedHandle.IsValid(); }
+	const FText& GetTransientNoticeText() const { return TransientNoticeText; }
+	int32 GetActionRelayCount() const { return ActionRelays.Num(); }
 	bool IsOnLobbyPage() const;
 	int32 GetDiscoveredMiniGameCardCount() const { return MiniGameCards.Num(); }
 	int32 GetSelectedMiniGameCardIndex() const { return SelectedCardIndex; }
