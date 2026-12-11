@@ -397,9 +397,15 @@ bool ARatRaceGameMode::ReturnToMainMenu()
 	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
 	if (!World || !GEngine || !UCoopGameInstance::IsValidMapPackagePath(TrimmedMapPath))
 	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("RatRace: ReturnToMainMenu rejected invalid or unavailable map path '%s'"),
+			*TrimmedMapPath);
 		return false;
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("RatRace: Returning to main menu '%s'"), *TrimmedMapPath);
 	PrepareForMainMenuReturn();
 
 	if (UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
