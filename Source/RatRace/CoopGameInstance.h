@@ -110,6 +110,7 @@ public:
     virtual void Init() override;
 
     static bool IsValidMapPackagePath(const FString& InLevelMapPath);
+    static bool IsValidResolvedMapPackageFilename(const FString& InLongPackageName, const FString& InResolvedFilename);
     static FString NormalizeMovieFilePath(const FString& InFilePath);
     static bool NormalizeBundledMediaSources();
 
@@ -123,7 +124,11 @@ private:
     int32 GetEffectiveMaxPlayers() const;
     void SyncReadyStatesWithJoinedPlayers();
     static bool IsValidMiniGameMapPath(const FString& InLevelMapPath);
+    static UObject* NormalizeBundledMediaSourcesInternal();
     void NotifyLobbyStateChanged();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UObject> KeptMenuBackgroundMediaSource;
 
     TArray<bool> PlayerReadyStates;
     int32 ConfirmedPlayerCount = 0;

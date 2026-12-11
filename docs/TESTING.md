@@ -16,6 +16,10 @@
 | `RatRace.Input.MenuToArenaRecovery` | Восстановление режима ввода (`IgnoreInput=false`, `MouseCaptureMode`, `MouseLockMode`, скрытие курсора), регистрация клавиатурных биндингов Enhanced Input, движение, прыжок, захват/освобождение хвоста, повторный матч и очистка `IMC` после перехода из `UIOnly`-меню с общим `UGameViewportClient` |
 | `RatRace.Menu.LobbyIntegrationAndStartGating` | Интеграция `URatRaceLobbySubsystem` с авторским `WBP_MainMenu`, обнаружение 5 карточек, выбор Cat Paws, присоединение/выход (включая середину списка и защиту хоста), готовность/отмена, блокировка кнопки старта и клавиши навигации |
 | `RatRace.World.FullGameLoop.TwoThreeFourPlayers` | Полный сквозной цикл для составов из 2, 3 и 4 игроков: `UIOnly`-меню → подтверждённый состав лобби → загрузка арены без автодобавления лишних игроков → совпадение цветов → 3 раунда с «Кошачьими лапами» → итоги матча → повторный матч |
+| `RatRace.Task.T77bd94c164353f5d.*` / `RatRace.Task.Ta266034dd5d7f1d1.*` | Возврат в главное меню из `MatchResults`, очистка HUD, контроллеров, `IMC`, `GamepadRouter` и режима ввода, смена состава лобби и повторный запуск арены |
+| `RatRace.Task.Tb265654e101d4c81.*` | Конфигурация упаковки Windows (`DefaultGame.ini`, `DefaultEngine.ini`, `MapsToCook`, NonUFS `Movies`), настройки CDO и валидация путей карт |
+| `RatRace.Packaging.IoStoreMapValidation` | Регрессия валидации путей карт в IoStore-сборках (непустой путь без расширения `EPackageExtension::EmptyString`), принятие `L_MainMenu`/`L_RatRace` и отклонение не-карт (`WBP_MainMenu`) |
+| `RatRace.Packaging.MenuMediaSourceRelativeAndGcSafe` | Регрессия относительного пути `./Movies/RatRaceMenuBackground.mp4` в сохранённом `UFileMediaSource`, валидация `MP_Menu`/`MP_Menu_Video` и восстановление кэша `ResolvedFullPath` через `SetFilePath` |
 
 После сборки `RatRaceEditor Win64 Development` выберите ветку `RatRace` в окне Test Automation редактора или запустите `UnrealEditor-Cmd.exe` из PowerShell. Укажите внешний каталог для отчёта и журнала.
 

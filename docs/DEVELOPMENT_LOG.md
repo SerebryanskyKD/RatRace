@@ -91,3 +91,33 @@
 - **Актуализированы приоритеты к демо (22 декабря 2026):**
   - P0: возврат в главное меню из результатов матча; корректная очистка состояния при возвращении; подготовка Windows-сборки; проверка полного игрового цикла в standalone.
   - P1: регрессии захвата хвоста при выбытии; исправление абсолютного пути к видео меню; проверка аудио и зависимостей ассетов; оптимизация под Radeon 780M; полировка интерфейса.
+
+## 19 декабря 2026 года — результаты ручной приёмки Windows-сборки v1 (`5219400`) и исправление P0/P1 для сборки v2
+
+### Фактические результаты ручной приёмки первой Windows x64 Development сборки (`5219400`)
+
+- Итог владельца: **19 из 25 проверок пройдены, 2 провалены, 4 не проверены**; физические геймпады не проверены.
+- **Пройдено:** запуск без Unreal Editor; загрузка главного меню; музыка и звуковые эффекты; корректное отображение интерфейса; лобби на 2–4 игроков; готовность участников; выбор мини-игры; переход на арену; клавиатурное управление; захват и освобождение хвоста; кошачьи лапы и **постепенное ускорение атак**; игровой HUD; раунды и очки; завершение матча; повторный матч по `Space`; отсутствие наблюдаемых зависаний и вылетов; субъективно комфортная частота кадров на Radeon 780M.
+- **Провалено:** фоновое видео главного меню; возврат в главное меню из результатов матча.
+- **Не проверено:** очистка HUD и старых игроков при возврате; изменение состава лобби после возврата; повторный запуск арены после возврата; штатное закрытие игры.
+
+### Диагностика и исправление P0 (возврат в главное меню в packaged IoStore-сборке)
+
+- По фактическому журналу packaged game (`RatRace.log`) и исходникам UE 5.7 (`PackageName.cpp:1914,2038-2045`, `PackagePath.cpp:781-817`) установлена точная первопричина: в IoStore-сборке `FPackageName::DoesPackageExist("/Game/UI/Maps/L_MainMenu", &Filename)` находит пакет в `FIoDispatcher`, выставляет `EPackageExtension::EmptyString` и возвращает **непустой** путь без расширения (`../../../RatRace/Content/UI/Maps/L_MainMenu`). Проверка `Filename.IsEmpty() || GetExtension == ".umap"` в `UCoopGameInstance::IsValidMapPackagePath` всегда возвращала `false`, из-за чего `ARatRaceGameMode::ReturnToMainMenu()` завершался до `PrepareForMainMenuReturn()` и `OpenLevel()`.
+- Выделена и исправлена проверка `UCoopGameInstance::IsValidResolvedMapPackageFilename`: при наличии расширения требуется `.umap`, при отсутствии расширения (IoStore) пакет дополнительно проверяется через `IAssetRegistry` на наличие `UWorld` (отсеивая не-карты вроде `WBP_MainMenu`, при этом принимая упакованные карты `L_MainMenu` и `L_RatRace`). Добавлено диагностическое логирование в `ARatRaceGameMode::ReturnToMainMenu()` и регрессионный тест `RatRace.Packaging.IoStoreMapValidation`.
+
+### Диагностика и исправление P1 (фоновое видео главного меню)
+
+- По журналу `RatRace.log` и инспекции ассетов через Unreal Editor установлена двойная первопричина:
+  1. Ассет `/Game/UI/Media/51f1949d-6bd9-4c27-9bd0-db6afb5e88e9` (`UFileMediaSource`) сохранял жёсткий путь `C:/Users/theof/Documents/Unreal Projects/RatRace/Content/Movies/RatRaceMenuBackground.mp4` (`Validate() == false`).
+  2. Runtime-нормализация в `UCoopGameInstance::Init()` успешно меняла `FilePath` в памяти (`22:21:32.773`), но не удерживала GC-ссылку; при последующей загрузке `L_MainMenu` (`22:21:32.783`) сборщик мусора выгружал объект, а `WBP_MainMenu` загружал его заново из Pak/IoStore с прежним абсолютным путём (`Failed to validate media source`). Кроме того, прямая запись свойства `FilePath` обходила `UFileMediaSource::SetFilePath()` и не сбрасывала кэш `ResolvedFullPath`.
+- Проверены остальные звенья Media Framework: `MP_Menu` (`PlayOnOpen=True`, `Loop=True`), `MP_Menu_Video` (привязан к `MP_Menu`), `Content/Movies/RatRaceMenuBackground.mp4` (H.264 `avc1` + AAC `mp4a`, NonUFS) и смонтированный плагин `WmfMedia`.
+- Ассет `/Game/UI/Media/51f1949d-6bd9-4c27-9bd0-db6afb5e88e9` обновлён штатными средствами Unreal Editor (`UFileMediaSource::SetFilePath("./Movies/RatRaceMenuBackground.mp4")` + `EditorAssetLibrary::SaveLoadedAsset`, `Validate() == true`). В `UCoopGameInstance` добавлено использование `UFileMediaSource::SetFilePath()` и удержание ссылки `KeptMenuBackgroundMediaSource`, а также регрессионный тест `RatRace.Packaging.MenuMediaSourceRelativeAndGcSafe`.
+
+### Сборка, тесты и диагностика packaged game (сборка v2)
+
+- `RatRaceEditor Win64 Development` собран успешно (0 ошибок).
+- Полный набор UE Automation `RatRace`: **30 из 30 пройдено, 0 провалено** (все 28 существующих + 2 новых регрессионных теста).
+- Упакована новая сборка `Windows x64 Development` через `Scripts/PackageWindowsDemo.ps1` в отдельный каталог `WindowsDemo-Development-v2` (предыдущая сборка `WindowsDemo-Development` сохранена без изменений).
+- Автоматический дымовой запуск упакованного `RatRace.exe` подтвердил: загрузку `L_MainMenu` без ошибок валидации медиа, успешное открытие и запуск `RatRaceMenuBackground.mp4` подсистемой `WmfMedia` (`MP_Menu.OpenSource`, `MP_Menu.Play`, `Session Started`, длительность `17.055s`), загрузку `L_RatRace` без ошибок и штатное завершение по закрытию окна (`ExitCode=0`).
+- Визуальная проверка фонового видео меню, возврат в главное меню из результатов матча, очистка HUD/лобби, повторный запуск арены и штатное закрытие остаются в статусе `ManualPending` до ручной приёмки владельцем.

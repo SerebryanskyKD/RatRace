@@ -6,6 +6,9 @@
 #include "../RatRaceHUD.h"
 #include "../RatRacePlayerController.h"
 #include "CoreGlobals.h"
+#include "FileMediaSource.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
@@ -314,6 +317,105 @@ bool FRatRaceRuntimeDefaultsAndMapValidationTest::RunTest(const FString& Paramet
 		FPaths::FileExists(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Movies/RatRaceMenuBackground.mp4"))));
 	TestTrue(TEXT("NormalizeBundledMediaSources resolves menu media source to project-relative path"),
 		UCoopGameInstance::NormalizeBundledMediaSources());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceIoStoreMapValidationRegressionTest,
+	"RatRace.Packaging.IoStoreMapValidation",
+	PackagingTestFlags)
+
+bool FRatRaceIoStoreMapValidationRegressionTest::RunTest(const FString& Parameters)
+{
+	// Packaged IoStore builds populate OutFilename with a non-empty local path without extension
+	// (EPackageExtension::EmptyString). Ensure valid maps pass and non-map packages fail.
+	TestTrue(TEXT("Accepts extensionless IoStore path for L_MainMenu"),
+		UCoopGameInstance::IsValidResolvedMapPackageFilename(
+			TEXT("/Game/UI/Maps/L_MainMenu"),
+			TEXT("../../../RatRace/Content/UI/Maps/L_MainMenu")));
+	TestTrue(TEXT("Accepts extensionless IoStore path for L_RatRace"),
+		UCoopGameInstance::IsValidResolvedMapPackageFilename(
+			TEXT("/Game/coop/maps/L_RatRace"),
+			TEXT("../../../RatRace/Content/coop/maps/L_RatRace")));
+	TestFalse(TEXT("Rejects extensionless IoStore path for non-map WBP_MainMenu"),
+		UCoopGameInstance::IsValidResolvedMapPackageFilename(
+			TEXT("/Game/UI/Blueprints/WBP_MainMenu"),
+			TEXT("../../../RatRace/Content/UI/Blueprints/WBP_MainMenu")));
+
+	// Loose editor/pak filenames with explicit extensions
+	TestTrue(TEXT("Accepts explicit .umap filename"),
+		UCoopGameInstance::IsValidResolvedMapPackageFilename(
+			TEXT("/Game/UI/Maps/L_MainMenu"),
+			TEXT("../../../RatRace/Content/UI/Maps/L_MainMenu.umap")));
+	TestFalse(TEXT("Rejects explicit .uasset filename"),
+		UCoopGameInstance::IsValidResolvedMapPackageFilename(
+			TEXT("/Game/UI/Blueprints/WBP_MainMenu"),
+			TEXT("../../../RatRace/Content/UI/Blueprints/WBP_MainMenu.uasset")));
+
+	// Empty filename fallback for valid map package
+	TestTrue(TEXT("Accepts empty filename for L_MainMenu"),
+		UCoopGameInstance::IsValidResolvedMapPackageFilename(
+			TEXT("/Game/UI/Maps/L_MainMenu"),
+			TEXT("")));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceMenuMediaSourceRegressionTest,
+	"RatRace.Packaging.MenuMediaSourceRelativeAndGcSafe",
+	PackagingTestFlags)
+
+bool FRatRaceMenuMediaSourceRegressionTest::RunTest(const FString& Parameters)
+{
+	static const TCHAR* MediaSourceObjectPath =
+		TEXT("/Game/UI/Media/51f1949d-6bd9-4c27-9bd0-db6afb5e88e9.51f1949d-6bd9-4c27-9bd0-db6afb5e88e9");
+
+	UFileMediaSource* MediaSource = Cast<UFileMediaSource>(
+		StaticLoadObject(UFileMediaSource::StaticClass(), nullptr, MediaSourceObjectPath));
+	if (!TestNotNull(TEXT("Menu FileMediaSource loads"), MediaSource))
+	{
+		return false;
+	}
+
+	// Verify the saved asset itself uses a project-relative path and validates immediately.
+	TestEqual(TEXT("Saved FileMediaSource FilePath is project-relative"),
+		MediaSource->FilePath, FString(TEXT("./Movies/RatRaceMenuBackground.mp4")));
+	TestFalse(TEXT("Saved FileMediaSource does not contain hardcoded developer user path"),
+		MediaSource->FilePath.Contains(TEXT(":/"), ESearchCase::IgnoreCase));
+	TestTrue(TEXT("Saved FileMediaSource validates against staged project Content/Movies"),
+		MediaSource->Validate());
+	TestTrue(TEXT("Saved FileMediaSource URL resolves to Content/Movies/RatRaceMenuBackground.mp4"),
+		MediaSource->GetUrl().EndsWith(TEXT("Content/Movies/RatRaceMenuBackground.mp4"), ESearchCase::IgnoreCase));
+
+	// Verify MediaPlayer and MediaTexture wiring.
+	UMediaPlayer* MenuPlayer = Cast<UMediaPlayer>(
+		StaticLoadObject(UMediaPlayer::StaticClass(), nullptr, TEXT("/Game/UI/Media/MP_Menu.MP_Menu")));
+	UMediaTexture* MenuTexture = Cast<UMediaTexture>(
+		StaticLoadObject(UMediaTexture::StaticClass(), nullptr, TEXT("/Game/UI/Media/MP_Menu_Video.MP_Menu_Video")));
+	if (TestNotNull(TEXT("MP_Menu loads"), MenuPlayer) && TestNotNull(TEXT("MP_Menu_Video loads"), MenuTexture))
+	{
+		TestTrue(TEXT("MP_Menu has PlayOnOpen enabled"), MenuPlayer->PlayOnOpen);
+		const FBoolProperty* LoopProp = FindFProperty<FBoolProperty>(UMediaPlayer::StaticClass(), TEXT("Loop"));
+		if (TestNotNull(TEXT("UMediaPlayer Loop property exists"), LoopProp))
+		{
+			TestTrue(TEXT("MP_Menu has Loop enabled"), LoopProp->GetPropertyValue_InContainer(MenuPlayer));
+		}
+		TestEqual(TEXT("MP_Menu_Video is bound to MP_Menu"), MenuTexture->GetMediaPlayer(), MenuPlayer);
+	}
+
+	// Regression: even if FilePath is mutated to a foreign absolute path and ResolvedFullPath is cached,
+	// NormalizeBundledMediaSources must reset ResolvedFullPath via SetFilePath and validate again.
+	const FString OriginalPath = MediaSource->FilePath;
+	MediaSource->SetFilePath(TEXT("C:/Users/theof/Documents/Unreal Projects/RatRace/Content/Movies/RatRaceMenuBackground.mp4"));
+	TestFalse(TEXT("Foreign absolute path fails Validate before normalization"), MediaSource->Validate());
+	TestTrue(TEXT("NormalizeBundledMediaSources recovers from cached invalid absolute path"),
+		UCoopGameInstance::NormalizeBundledMediaSources());
+	TestEqual(TEXT("Recovered FilePath is ./Movies/RatRaceMenuBackground.mp4"),
+		MediaSource->FilePath, FString(TEXT("./Movies/RatRaceMenuBackground.mp4")));
+	TestTrue(TEXT("Recovered FileMediaSource passes Validate"), MediaSource->Validate());
+	MediaSource->SetFilePath(OriginalPath);
 
 	return true;
 }

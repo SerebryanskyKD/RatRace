@@ -1,16 +1,19 @@
 
 #include "CoopGameInstance.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
+#include "FileMediaSource.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "UObject/UnrealType.h"
 #include "RatRaceGameMode.h"
 #include "RatRaceHUD.h"
 #include "RatRacePlayerController.h"
@@ -527,7 +530,7 @@ bool UCoopGameInstance::ReturnToMainMenu(UObject* WorldContextObject, const FStr
 void UCoopGameInstance::Init()
 {
     Super::Init();
-    NormalizeBundledMediaSources();
+    KeptMenuBackgroundMediaSource = NormalizeBundledMediaSourcesInternal();
 }
 
 FString UCoopGameInstance::NormalizeMovieFilePath(const FString& InFilePath)
@@ -580,28 +583,23 @@ FString UCoopGameInstance::NormalizeMovieFilePath(const FString& InFilePath)
     return Normalized;
 }
 
-bool UCoopGameInstance::NormalizeBundledMediaSources()
+UObject* UCoopGameInstance::NormalizeBundledMediaSourcesInternal()
 {
     static const TCHAR* MenuBackgroundMediaSourcePath =
         TEXT("/Game/UI/Media/51f1949d-6bd9-4c27-9bd0-db6afb5e88e9.51f1949d-6bd9-4c27-9bd0-db6afb5e88e9");
 
-    UObject* MediaSource = StaticLoadObject(UObject::StaticClass(), nullptr, MenuBackgroundMediaSourcePath);
+    UFileMediaSource* MediaSource = Cast<UFileMediaSource>(
+        StaticLoadObject(UFileMediaSource::StaticClass(), nullptr, MenuBackgroundMediaSourcePath));
     if (!MediaSource)
     {
-        return false;
+        return nullptr;
     }
 
-    FStrProperty* FilePathProp = FindFProperty<FStrProperty>(MediaSource->GetClass(), TEXT("FilePath"));
-    if (!FilePathProp)
-    {
-        return false;
-    }
-
-    const FString CurrentPath = FilePathProp->GetPropertyValue_InContainer(MediaSource);
+    const FString CurrentPath = MediaSource->FilePath;
     const FString NormalizedPath = NormalizeMovieFilePath(CurrentPath);
     if (NormalizedPath.IsEmpty() || !NormalizedPath.StartsWith(TEXT("./Movies/")))
     {
-        return false;
+        return nullptr;
     }
 
     const FString ResolvedDiskPath = FPaths::ConvertRelativePathToFull(
@@ -614,17 +612,67 @@ bool UCoopGameInstance::NormalizeBundledMediaSources()
             Warning,
             TEXT("Bundled movie file not found at normalized path: %s"),
             *ResolvedDiskPath);
-        return false;
+        return nullptr;
     }
 
-    if (CurrentPath != NormalizedPath)
+    if (CurrentPath != NormalizedPath || !MediaSource->Validate())
     {
-        FilePathProp->SetPropertyValue_InContainer(MediaSource, NormalizedPath);
+        MediaSource->SetFilePath(NormalizedPath);
         UE_LOG(
             LogTemp,
             Log,
             TEXT("Normalized menu media source FilePath to project-relative path: %s"),
             *NormalizedPath);
+    }
+
+    if (!MediaSource->Validate())
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("Menu media source failed validation after path normalization: %s"),
+            *MediaSource->GetUrl());
+        return nullptr;
+    }
+
+    return MediaSource;
+}
+
+bool UCoopGameInstance::NormalizeBundledMediaSources()
+{
+    return NormalizeBundledMediaSourcesInternal() != nullptr;
+}
+
+bool UCoopGameInstance::IsValidResolvedMapPackageFilename(
+    const FString& InLongPackageName,
+    const FString& InResolvedFilename)
+{
+    const FString Extension = FPaths::GetExtension(InResolvedFilename, true);
+    if (!Extension.IsEmpty())
+    {
+        return Extension.Equals(FPackageName::GetMapPackageExtension(), ESearchCase::IgnoreCase);
+    }
+
+    // In packaged IoStore builds, FPackageName::DoesPackageExist populates OutFilename using
+    // EPackageExtension::EmptyString, yielding a non-empty local path without an extension
+    // (e.g. "../../../RatRace/Content/UI/Maps/L_MainMenu"). Verify via AssetRegistry when
+    // available so non-map packages are still rejected while valid IoStore maps succeed.
+    if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+    {
+        TArray<FAssetData> Assets;
+        AssetRegistry->GetAssetsByPackageName(FName(*InLongPackageName), Assets);
+        if (!Assets.IsEmpty())
+        {
+            const FTopLevelAssetPath WorldClassPath = UWorld::StaticClass()->GetClassPathName();
+            for (const FAssetData& Asset : Assets)
+            {
+                if (Asset.AssetClassPath == WorldClassPath)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     return true;
@@ -651,9 +699,7 @@ bool UCoopGameInstance::IsValidMapPackagePath(const FString& InLevelMapPath)
             return false;
         }
 
-        // In packaged IoStore/Pak builds, DoesPackageExist can succeed with an empty disk filename.
-        return Filename.IsEmpty() ||
-            FPaths::GetExtension(Filename, true) == FPackageName::GetMapPackageExtension();
+        return IsValidResolvedMapPackageFilename(Trimmed, Filename);
     }
 
     FString ResolvedPackageName;
