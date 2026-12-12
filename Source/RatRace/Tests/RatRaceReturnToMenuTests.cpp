@@ -25,6 +25,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Slate/SGameLayerManager.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SOverlay.h"
 
 namespace
@@ -564,21 +565,24 @@ bool FRatRaceTaskReturnToMainMenuGatingAndTravelTest::RunTest(const FString& Par
 	TestTrue(TEXT("TravelURL stays empty after nonexistent map path"), Context->TravelURL.IsEmpty());
 	TestTrue(TEXT("Lobby roster stays confirmed after nonexistent map path"), Session.GameInstance->HasConfirmedLobbyRoster());
 
-	// 9. Valid MainMenuMapPath in MatchResults initiates absolute travel, resets lobby state, and blocks repeated calls.
+	// 9. Valid MainMenuMapPath in MatchResults initiates absolute travel, resets lobby state (removing extra players), and blocks repeated calls.
 	Mode->SetMainMenuMapPath(ExpectedMenuMap);
 	TestTrue(TEXT("ReturnToMainMenu succeeds in MatchResults"), PC0->RequestReturnToMainMenu());
 	TestTrue(TEXT("Returning flag set after ReturnToMainMenu"), Mode->IsReturningToMainMenu());
 	TestEqual(TEXT("WorldContext TravelURL set to /Game/UI/Maps/L_MainMenu"), Context->TravelURL, ExpectedMenuMap);
 	TestEqual(TEXT("WorldContext TravelType is TRAVEL_Absolute"), Context->TravelType, TRAVEL_Absolute);
+	TestEqual(TEXT("Extra local players removed leaving primary player 0"), Session.GameInstance->GetJoinedPlayerCount(), 1);
+	TestFalse(TEXT("Extra controller PC1 destroyed on return"), IsValid(PC1));
 	TestFalse(TEXT("Confirmed lobby roster cleared on return"), Session.GameInstance->HasConfirmedLobbyRoster());
 	TestEqual(TEXT("Confirmed player count reset to 0"), Session.GameInstance->GetConfirmedPlayerCount(), 0);
 	TestEqual(TEXT("Ready player count reset to 0"), Session.GameInstance->GetReadyPlayerCount(), 0);
 	TestFalse(TEXT("Player 0 readiness reset"), Session.GameInstance->IsPlayerReady(0));
 	TestFalse(TEXT("Player 1 readiness reset"), Session.GameInstance->IsPlayerReady(1));
+	TestFalse(TEXT("Selected mini-game cleared on return"), Session.GameInstance->HasValidSelectedMiniGame());
 
 	// Repeated return and rematch calls are blocked once travel has started.
 	TestFalse(TEXT("Second ReturnToMainMenu call blocked"), Mode->ReturnToMainMenu());
-	TestFalse(TEXT("Second RequestReturnToMainMenu call blocked"), PC1->RequestReturnToMainMenu());
+	TestFalse(TEXT("Second RequestReturnToMainMenu call blocked"), PC0->RequestReturnToMainMenu());
 	TestFalse(TEXT("StartNextMatch blocked after ReturnToMainMenu"), Mode->StartNextMatch());
 	TestEqual(TEXT("Phase stays MatchResults after blocked StartNextMatch"), Mode->GetMatchPhase(), ERatRaceMatchPhase::MatchResults);
 
@@ -610,6 +614,7 @@ bool FRatRaceTaskMatchResultsToMainMenuRoundTripTest::RunTest(const FString& Par
 
 	APlayerController* MenuPC = Session.CurrentWorld->GetFirstPlayerController();
 	UUserWidget* MenuWidget = MenuPC ? CreateWidget<UUserWidget>(MenuPC, MenuClass) : nullptr;
+	TStrongObjectPtr<UUserWidget> MenuWidgetGuard(MenuWidget);
 	URatRaceLobbySubsystem* InitialLobby = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
 	if (!TestNotNull(TEXT("Initial menu PC valid"), MenuPC) ||
 		!TestNotNull(TEXT("Initial WBP_MainMenu created"), MenuWidget) ||
@@ -639,6 +644,7 @@ bool FRatRaceTaskMatchResultsToMainMenuRoundTripTest::RunTest(const FString& Par
 	}
 
 	// Transition Menu -> Arena preserving the same UGameViewportClient.
+	MenuWidgetGuard.Reset();
 	if (!Session.TransitionToWorldPreservingViewport(*this, ARatRaceGameMode::StaticClass()))
 	{
 		return false;
@@ -707,18 +713,20 @@ bool FRatRaceTaskMatchResultsToMainMenuRoundTripTest::RunTest(const FString& Par
 	TestTrue(TEXT("PC0 removes Enhanced Input mapping context on EndPlay"), bPC0ContextRemovedOnEndPlay);
 	TestTrue(TEXT("PC1 removes Enhanced Input mapping context on EndPlay"), bPC1ContextRemovedOnEndPlay);
 
-	// Verify CoopGameInstance reset readiness & confirmed roster while preserving joined players.
-	TestEqual(TEXT("2 joined local players preserved in menu"), Session.GameInstance->GetJoinedPlayerCount(), 2);
+	// Verify CoopGameInstance reset readiness, confirmed roster, selected mini-game, and extra local players (keeping primary player 0).
+	TestEqual(TEXT("Extra local players cleared leaving primary player 0 in menu"), Session.GameInstance->GetJoinedPlayerCount(), 1);
 	TestEqual(TEXT("Ready player count is 0 on return to menu"), Session.GameInstance->GetReadyPlayerCount(), 0);
 	TestFalse(TEXT("Player 0 is not ready on return to menu"), Session.GameInstance->IsPlayerReady(0));
-	TestFalse(TEXT("Player 1 is not ready on return to menu"), Session.GameInstance->IsPlayerReady(1));
+	TestFalse(TEXT("Player 1 is no longer joined or ready on return to menu"), Session.GameInstance->IsPlayerReady(1));
 	TestFalse(TEXT("Confirmed lobby roster flag cleared on return to menu"), Session.GameInstance->HasConfirmedLobbyRoster());
 	TestEqual(TEXT("Confirmed player count is 0 on return to menu"), Session.GameInstance->GetConfirmedPlayerCount(), 0);
-	TestFalse(TEXT("CanStartMatch is false until players ready up again"), Session.GameInstance->CanStartMatch());
+	TestFalse(TEXT("Selected mini-game cleared before menu re-attaches"), Session.GameInstance->HasValidSelectedMiniGame());
+	TestFalse(TEXT("CanStartMatch is false until players join and ready up again"), Session.GameInstance->CanStartMatch());
 
 	// Re-attach URatRaceLobbySubsystem to WBP_MainMenu in the returned menu world.
 	APlayerController* ReturnedMenuPC = Session.CurrentWorld->GetFirstPlayerController();
 	UUserWidget* ReturnedMenuWidget = ReturnedMenuPC ? CreateWidget<UUserWidget>(ReturnedMenuPC, MenuClass) : nullptr;
+	TStrongObjectPtr<UUserWidget> ReturnedMenuWidgetGuard(ReturnedMenuWidget);
 	URatRaceLobbySubsystem* ReturnedLobby = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
 	if (!TestNotNull(TEXT("Returned menu PC valid"), ReturnedMenuPC) ||
 		!TestNotNull(TEXT("Returned WBP_MainMenu created"), ReturnedMenuWidget) ||
@@ -738,11 +746,14 @@ bool FRatRaceTaskMatchResultsToMainMenuRoundTripTest::RunTest(const FString& Par
 	Session.TickWorld(0.016f);
 
 	TestTrue(TEXT("Returned lobby recognizes active lobby page"), ReturnedLobby->IsOnLobbyPage());
-	TestFalse(TEXT("Start Match button disabled until players ready up again"), ReturnedLobby->GetStartMatchButton()->GetIsEnabled());
-	TestFalse(TEXT("HandleStartMatch blocked before new readiness"), ReturnedLobby->HandleStartMatch());
+	TestFalse(TEXT("Start Match button disabled with only 1 player"), ReturnedLobby->GetStartMatchButton()->GetIsEnabled());
+	TestFalse(TEXT("HandleStartMatch blocked before new roster & readiness"), ReturnedLobby->HandleStartMatch());
 
-	// Players ready up again and confirm a new match cleanly.
+	// Re-join Player 2, ready both players, and confirm a new match cleanly.
 	TestTrue(TEXT("Player 1 readies up for next match"), ReturnedLobby->HandleTogglePlayerReady(0));
+	TestFalse(TEXT("Start Match button still disabled with only 1 ready player"), ReturnedLobby->GetStartMatchButton()->GetIsEnabled());
+	TestTrue(TEXT("Player 2 re-joins in returned lobby"), ReturnedLobby->HandleJoinNextPlayer());
+	TestEqual(TEXT("Joined player count is 2 after re-join"), Session.GameInstance->GetJoinedPlayerCount(), 2);
 	TestFalse(TEXT("Start Match button still disabled with 1/2 ready"), ReturnedLobby->GetStartMatchButton()->GetIsEnabled());
 	TestTrue(TEXT("Player 2 readies up for next match"), ReturnedLobby->HandleTogglePlayerReady(1));
 	TestTrue(TEXT("Start Match button re-enabled when 2/2 ready"), ReturnedLobby->GetStartMatchButton()->GetIsEnabled());

@@ -337,6 +337,38 @@ void UCoopGameInstance::ResetLobbyReadiness()
     NotifyLobbyStateChanged();
 }
 
+void UCoopGameInstance::ResetLobbyForMainMenu()
+{
+    for (int32 Index = GetNumLocalPlayers() - 1; Index >= 1; --Index)
+    {
+        ULocalPlayer* ExtraPlayer = LocalPlayers.IsValidIndex(Index) ? LocalPlayers[Index] : nullptr;
+        if (!ExtraPlayer)
+        {
+            continue;
+        }
+
+        if (APlayerController* ExtraPC = ExtraPlayer->PlayerController)
+        {
+            if (APawn* ExtraPawn = ExtraPC->GetPawn())
+            {
+                ExtraPC->UnPossess();
+                ExtraPawn->Destroy();
+            }
+        }
+
+        RemoveLocalPlayer(ExtraPlayer);
+    }
+
+    PlayerReadyStates.Reset();
+    SyncReadyStatesWithJoinedPlayers();
+    ConfirmedPlayerCount = 0;
+    bHasConfirmedLobbyRoster = false;
+    SelectedLevelMapPath.Reset();
+    SelectedMiniGameTitle = FText::GetEmpty();
+    AssignGamepadsToLocalPlayers(false);
+    NotifyLobbyStateChanged();
+}
+
 bool UCoopGameInstance::ConfirmLobbyRoster()
 {
     if (!CanStartMatch())
@@ -505,6 +537,8 @@ bool UCoopGameInstance::ReturnToMainMenu(UObject* WorldContextObject, const FStr
         }
     }
 
+    ResetLobbyForMainMenu();
+
     if (APlayerController* PrimaryPC = World->GetFirstPlayerController())
     {
         PrimaryPC->ResetIgnoreMoveInput();
@@ -521,8 +555,6 @@ bool UCoopGameInstance::ReturnToMainMenu(UObject* WorldContextObject, const FStr
         Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
     }
 
-    ResetLobbyReadiness();
-    AssignGamepadsToLocalPlayers(false);
     UGameplayStatics::OpenLevel(WorldContextObject, FName(*TrimmedPath), true);
     return true;
 }

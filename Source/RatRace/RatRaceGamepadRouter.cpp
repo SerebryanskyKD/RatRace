@@ -20,7 +20,7 @@ bool FRatRaceGamepadRouter::HandleKeyDownEvent(FSlateApplication& SlateApp, cons
 {
 	const FKey Key = InKeyEvent.GetKey();
 	UGameViewportClient* Client = GetViewportClient();
-	if (!Key.IsGamepadKey() || !Client || !IsGameFocused(SlateApp))
+	if (!Key.IsGamepadKey() || !Client || Client->IgnoreInput() || !IsGameFocused(SlateApp))
 	{
 		return false;
 	}
@@ -51,7 +51,7 @@ bool FRatRaceGamepadRouter::HandleAnalogInputEvent(FSlateApplication& SlateApp, 
 {
 	const FKey Key = InAnalogInputEvent.GetKey();
 	UGameViewportClient* Client = GetViewportClient();
-	if (!Key.IsGamepadKey() || !Client || !IsGameFocused(SlateApp))
+	if (!Key.IsGamepadKey() || !Client || Client->IgnoreInput() || !IsGameFocused(SlateApp))
 	{
 		return false;
 	}

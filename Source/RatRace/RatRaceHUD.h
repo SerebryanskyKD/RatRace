@@ -6,6 +6,7 @@
 #include "RatRaceHUD.generated.h"
 
 class SRatRaceMatchHUD;
+class SRatRacePauseMenu;
 class UGameViewportClient;
 
 /** Shared-screen match HUD. Mounts a single Slate overlay for local player 0 and unmounts cleanly on EndPlay. */
@@ -34,18 +35,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
 	bool IsHudWidgetMounted() const { return bIsHudWidgetMounted; }
 
+	UFUNCTION(BlueprintPure, Category = "RatRace|HUD")
+	bool IsPauseMenuMounted() const { return bIsPauseMenuMounted; }
+
 	TSharedPtr<SRatRaceMatchHUD> GetHudWidget() const { return MatchHudWidget; }
+	TSharedPtr<SRatRacePauseMenu> GetPauseMenuWidget() const { return PauseMenuWidget; }
 
 private:
 	bool IsPrimaryLocalPlayerHUD() const;
 	void TryMountHudWidget();
 	void UnmountHudWidget();
+	void SyncPauseMenu();
+	void UnmountPauseMenu();
 
 	UPROPERTY(Transient)
 	FRatRaceMatchHudState CachedHudState;
 
 	TSharedPtr<SRatRaceMatchHUD> MatchHudWidget;
+	TSharedPtr<SRatRacePauseMenu> PauseMenuWidget;
 	TWeakObjectPtr<UGameViewportClient> MountedViewport;
 	bool bIsHudWidgetMounted = false;
+	bool bIsPauseMenuMounted = false;
 	bool bSuppressHudMount = false;
 };

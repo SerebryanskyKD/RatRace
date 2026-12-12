@@ -27,6 +27,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "InputCoreTypes.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace
 {
@@ -491,6 +492,7 @@ bool FRatRaceMainMenuLobbyIntegrationTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	TStrongObjectPtr<UUserWidget> MenuWidgetGuard(MenuWidget);
 
 	URatRaceLobbySubsystem* LobbySubsystem = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
 	if (!TestNotNull(TEXT("URatRaceLobbySubsystem active in game world"), LobbySubsystem))

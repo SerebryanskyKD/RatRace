@@ -261,7 +261,10 @@ UUserWidget* URatRaceLobbySubsystem::FindLiveMainMenuWidget() const
 	for (TObjectIterator<UUserWidget> It; It; ++It)
 	{
 		UUserWidget* Widget = *It;
-		if (!IsValid(Widget) || Widget->HasAnyFlags(RF_ClassDefaultObject) || Widget->GetWorld() != World)
+		if (!IsValid(Widget)
+			|| Widget->HasAnyFlags(RF_ClassDefaultObject)
+			|| Widget->GetWorld() != World
+			|| !Widget->IsInViewport())
 		{
 			continue;
 		}
