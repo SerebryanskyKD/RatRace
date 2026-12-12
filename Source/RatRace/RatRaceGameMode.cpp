@@ -20,6 +20,7 @@
 #include "RatRaceMatchScoring.h"
 #include "RatRacePlayerController.h"
 #include "RatRaceTailComponent.h"
+#include "SRatRacePauseMenu.h"
 
 namespace
 {
@@ -74,7 +75,7 @@ ARatRaceGameMode::ARatRaceGameMode()
 
 	RoundTitle = FText::FromString(TEXT("Cat Paws"));
 	RoundRulesText = FText::FromString(TEXT("Dodge the cat paws and survive until the timer ends. Surviving rats earn 1 point."));
-	ControlsHintText = FText::FromString(TEXT("Move: Left Stick / WASD  |  Jump: A / Space  |  Grab Tail: RT / E"));
+	ControlsHintText = FText::FromString(TEXT("Move: Left Stick / WASD  |  Jump: A / Space  |  Grab Tail: RT / E  |  Pause: Start / Esc"));
 
 	SpawnPoints = {
 		FVector(-450.f, -650.f, 0.f),
@@ -270,6 +271,8 @@ void ARatRaceGameMode::StartMatch()
 		return;
 	}
 
+	ClearPauseState();
+	StopCatPawsHazards();
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
 
@@ -377,7 +380,7 @@ void ARatRaceGameMode::ContinueAfterRoundResults()
 
 bool ARatRaceGameMode::StartNextMatch()
 {
-	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu)
+	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu || bMatchPaused)
 	{
 		return false;
 	}
@@ -388,13 +391,143 @@ bool ARatRaceGameMode::StartNextMatch()
 
 bool ARatRaceGameMode::ReturnToMainMenu()
 {
-	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu)
+	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu || bMatchPaused)
 	{
 		return false;
 	}
 
-	UWorld* World = GetWorld();
 	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
+	return ExecuteReturnToMainMenu(TrimmedMapPath);
+}
+
+bool ARatRaceGameMode::OpenPauseMenu()
+{
+	if (bReturningToMainMenu || MatchPhase == ERatRaceMatchPhase::MatchResults)
+	{
+		return false;
+	}
+
+	if (bMatchPaused)
+	{
+		return true;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	bMatchPaused = true;
+	bPauseConfirmExit = false;
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (APlayerController* PC = It->Get())
+		{
+			if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(PC->GetPawn()))
+			{
+				Rat->StopJumping();
+				if (URatRaceTailComponent* Tail = Rat->GetTail())
+				{
+					Tail->Release();
+				}
+			}
+		}
+	}
+
+	UGameplayStatics::SetGamePaused(World, true);
+	SyncPrimaryHudAndPauseFocus();
+	return true;
+}
+
+bool ARatRaceGameMode::ResumeMatch()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return false;
+	}
+
+	ClearPauseState();
+
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+		{
+			if (ARatRaceHUD* RatHud = *It)
+			{
+				RatHud->RefreshHudState();
+			}
+		}
+
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+			{
+				RatPC->RestoreGameplayInputMode();
+			}
+		}
+	}
+
+	return true;
+}
+
+bool ARatRaceGameMode::TogglePauseMenu()
+{
+	if (bReturningToMainMenu || MatchPhase == ERatRaceMatchPhase::MatchResults)
+	{
+		return false;
+	}
+
+	if (bMatchPaused)
+	{
+		if (bPauseConfirmExit)
+		{
+			CancelExitToMainMenuConfirmation();
+			return true;
+		}
+		return ResumeMatch();
+	}
+
+	return OpenPauseMenu();
+}
+
+void ARatRaceGameMode::RequestExitToMainMenuConfirmation()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return;
+	}
+
+	bPauseConfirmExit = true;
+	SyncPrimaryHudAndPauseFocus();
+}
+
+void ARatRaceGameMode::CancelExitToMainMenuConfirmation()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return;
+	}
+
+	bPauseConfirmExit = false;
+	SyncPrimaryHudAndPauseFocus();
+}
+
+bool ARatRaceGameMode::ConfirmExitMatchToMainMenu()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return false;
+	}
+
+	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
+	return ExecuteReturnToMainMenu(TrimmedMapPath);
+}
+
+bool ARatRaceGameMode::ExecuteReturnToMainMenu(const FString& TrimmedMapPath)
+{
+	UWorld* World = GetWorld();
 	if (!World || !GEngine || !UCoopGameInstance::IsValidMapPackagePath(TrimmedMapPath))
 	{
 		UE_LOG(
@@ -416,6 +549,18 @@ bool ARatRaceGameMode::ReturnToMainMenu()
 			return false;
 		}
 		return true;
+	}
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		for (int32 Index = GameInstance->GetNumLocalPlayers() - 1; Index >= 1; --Index)
+		{
+			const TArray<ULocalPlayer*>& Players = GameInstance->GetLocalPlayers();
+			if (Players.IsValidIndex(Index) && Players[Index])
+			{
+				GameInstance->RemoveLocalPlayer(Players[Index]);
+			}
+		}
 	}
 
 	if (APlayerController* PrimaryPC = World->GetFirstPlayerController())
@@ -440,6 +585,7 @@ bool ARatRaceGameMode::ReturnToMainMenu()
 
 void ARatRaceGameMode::PrepareForMainMenuReturn()
 {
+	ClearPauseState();
 	bReturningToMainMenu = true;
 	CleanupArenaInputAndSession();
 	CleanupArenaControllersAndHud();
@@ -723,6 +869,7 @@ void ARatRaceGameMode::StopCatPawsHazards()
 
 void ARatRaceGameMode::CleanupArenaInputAndSession()
 {
+	ClearPauseState();
 	StopCatPawsHazards();
 	if (UWorld* World = GetWorld())
 	{
@@ -775,6 +922,46 @@ void ARatRaceGameMode::CleanupArenaControllersAndHud()
 		{
 			PC->ResetIgnoreMoveInput();
 		}
+	}
+}
+
+void ARatRaceGameMode::ClearPauseState()
+{
+	bMatchPaused = false;
+	bPauseConfirmExit = false;
+	if (UWorld* World = GetWorld())
+	{
+		if (UGameplayStatics::IsGamePaused(World))
+		{
+			UGameplayStatics::SetGamePaused(World, false);
+		}
+	}
+}
+
+void ARatRaceGameMode::SyncPrimaryHudAndPauseFocus()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TSharedPtr<SWidget> PauseWidget;
+	for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+	{
+		if (ARatRaceHUD* RatHud = *It)
+		{
+			RatHud->RefreshHudState();
+			if (!PauseWidget.IsValid() && RatHud->GetPauseMenuWidget().IsValid())
+			{
+				PauseWidget = RatHud->GetPauseMenuWidget();
+			}
+		}
+	}
+
+	if (ARatRacePlayerController* PrimaryPC = Cast<ARatRacePlayerController>(World->GetFirstPlayerController()))
+	{
+		PrimaryPC->SetPauseMenuInputMode(PauseWidget);
 	}
 }
 

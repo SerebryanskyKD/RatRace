@@ -68,6 +68,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Coop")
     void ResetLobbyReadiness();
 
+    /** Resets lobby state for a fresh main menu session: removes extra local players (keeping player 0), clears readiness, confirmed roster, and selected mini-game. */
+    UFUNCTION(BlueprintCallable, Category = "Coop")
+    void ResetLobbyForMainMenu();
+
     UFUNCTION(BlueprintCallable, Category = "Coop")
     bool ConfirmLobbyRoster();
 

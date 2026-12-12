@@ -8,6 +8,7 @@ class UInputAction;
 class UInputMappingContext;
 class ULocalPlayer;
 class ARatRaceCharacter;
+class SWidget;
 struct FInputActionValue;
 
 /**
@@ -30,6 +31,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
 	void RestoreGameplayInputMode();
 
+	/** Switches player 0 to UIOnly cursor/viewport flags and optionally focuses the pause menu widget. */
+	void SetPauseMenuInputMode(TSharedPtr<SWidget> FocusWidget = nullptr);
+
 	/** Removes gameplay Enhanced Input mapping context, clears movement lock, and releases any active tail grab. */
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
 	void CleanupGameplayInput();
@@ -47,6 +51,11 @@ public:
 	bool RequestReturnToMainMenu();
 
 	bool HasReturnToMenuMappings() const;
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	bool RequestTogglePause();
+
+	bool HasPauseMappings() const;
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
@@ -71,6 +80,7 @@ private:
 	void HandleGrabTriggered();
 	void HandleGrabCompleted();
 	void HandleReturnToMenuStarted();
+	void HandlePauseStarted();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> MoveAction;
@@ -83,6 +93,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ReturnToMenuAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PauseAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;

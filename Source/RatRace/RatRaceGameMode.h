@@ -136,6 +136,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
 	bool ReturnToMainMenu();
 
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Pause")
+	bool OpenPauseMenu();
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Pause")
+	bool ResumeMatch();
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Pause")
+	bool TogglePauseMenu();
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Pause")
+	void RequestExitToMainMenuConfirmation();
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Pause")
+	void CancelExitToMainMenuConfirmation();
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Pause")
+	bool ConfirmExitMatchToMainMenu();
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Pause")
+	bool IsMatchPaused() const { return bMatchPaused; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Pause")
+	bool IsPauseExitConfirmationOpen() const { return bMatchPaused && bPauseConfirmExit; }
+
 	/** Immediately stops hazards/timers, unregisters gamepad routing, and cleans up arena HUD and controllers. */
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
 	void PrepareForMainMenuReturn();
@@ -270,6 +294,9 @@ private:
 	void StopCatPawsHazards();
 	void CleanupArenaInputAndSession();
 	void CleanupArenaControllersAndHud();
+	void ClearPauseState();
+	void SyncPrimaryHudAndPauseFocus();
+	bool ExecuteReturnToMainMenu(const FString& TrimmedMapPath);
 	void AwardRoundPoints();
 
 	UPROPERTY(Transient)
@@ -292,6 +319,8 @@ private:
 
 	bool bMatchMovementLockApplied = false;
 	bool bReturningToMainMenu = false;
+	bool bMatchPaused = false;
+	bool bPauseConfirmExit = false;
 
 	FDelegateHandle DeviceConnectionHandle;
 	TSharedPtr<class FRatRaceGamepadRouter> GamepadRouter;

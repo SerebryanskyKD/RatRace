@@ -28,6 +28,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Slate/SGameLayerManager.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SOverlay.h"
 
 namespace
@@ -638,6 +639,8 @@ bool FRatRaceTaskReturnToMenuCleansHudControllersAndInputModeTest::RunTest(const
 		TestFalse(TEXT("PC1 Enhanced Input MappingContext removed immediately"), PC1->HasGameplayMappingContext());
 		TestFalse(TEXT("PC0 IgnoreMoveInput cleared immediately"), PC0->IsMoveInputIgnored());
 		TestFalse(TEXT("PC1 IgnoreMoveInput cleared immediately"), PC1->IsMoveInputIgnored());
+		TestEqual(TEXT("Extra local player removed immediately on return"), Session.GameInstance->GetJoinedPlayerCount(), 1);
+		TestFalse(TEXT("Extra controller PC1 destroyed on return"), IsValid(PC1));
 		TestFalse(TEXT("Active tail grab released immediately"), Session.GetRat(0)->GetTail()->IsHoldingTail());
 		Session.VerifyMenuUIOnlyInputMode(*this, PC0, TEXT("Arena immediately after MatchResults return"));
 
@@ -662,6 +665,7 @@ bool FRatRaceTaskReturnToMenuCleansHudControllersAndInputModeTest::RunTest(const
 			nullptr, TEXT("/Game/UI/Blueprints/WBP_MainMenu.WBP_MainMenu_C"));
 		APlayerController* MenuPC = Session.CurrentWorld->GetFirstPlayerController();
 		UUserWidget* MenuWidget = (MenuPC && MenuClass) ? CreateWidget<UUserWidget>(MenuPC, MenuClass) : nullptr;
+		TStrongObjectPtr<UUserWidget> MenuWidgetGuard(MenuWidget);
 		URatRaceLobbySubsystem* Lobby = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
 		if (!TestNotNull(TEXT("MenuClass loaded"), MenuClass) ||
 			!TestNotNull(TEXT("MenuPC valid"), MenuPC) ||
@@ -818,20 +822,22 @@ bool FRatRaceTaskMultiCycleRosterChangeAndLobbyCleanupTest::RunTest(const FStrin
 		TestTrue(TEXT("Cycle 1 returns to main menu"), PC0->RequestReturnToMainMenu());
 	}
 
-	// Return to L_MainMenu #1: 4 players preserved, readiness/confirmation cleared, UIOnly restored.
+	// Return to L_MainMenu #1: extra players removed (only primary player 0 remains), readiness/confirmation/mini-game cleared, UIOnly restored.
 	if (!Session.TransitionToWorldPreservingViewport(*this, AGameModeBase::StaticClass()))
 	{
 		return false;
 	}
 	TestEqual(TEXT("Same UGameViewportClient preserved after Cycle 1"), Session.PersistentViewport, InitialViewport);
-	TestEqual(TEXT("4 joined local players preserved in Menu #1"), Session.GameInstance->GetJoinedPlayerCount(), 4);
+	TestEqual(TEXT("Only primary local player remains in Menu #1 after 4-player match"), Session.GameInstance->GetJoinedPlayerCount(), 1);
 	TestEqual(TEXT("Ready player count reset to 0 in Menu #1"), Session.GameInstance->GetReadyPlayerCount(), 0);
 	TestFalse(TEXT("Confirmed lobby roster cleared in Menu #1"), Session.GameInstance->HasConfirmedLobbyRoster());
 	TestEqual(TEXT("Confirmed player count reset to 0 in Menu #1"), Session.GameInstance->GetConfirmedPlayerCount(), 0);
+	TestFalse(TEXT("Selected mini-game cleared in Menu #1 before lobby attach"), Session.GameInstance->HasValidSelectedMiniGame());
 
 	{
 		APlayerController* MenuPC1 = Session.CurrentWorld->GetFirstPlayerController();
 		UUserWidget* MenuWidget1 = MenuPC1 ? CreateWidget<UUserWidget>(MenuPC1, MenuClass) : nullptr;
+		TStrongObjectPtr<UUserWidget> MenuWidget1Guard(MenuWidget1);
 		URatRaceLobbySubsystem* Lobby1 = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
 		if (!TestNotNull(TEXT("Menu #1 PC valid"), MenuPC1) ||
 			!TestNotNull(TEXT("Menu #1 widget created"), MenuWidget1) ||
@@ -850,13 +856,17 @@ bool FRatRaceTaskMultiCycleRosterChangeAndLobbyCleanupTest::RunTest(const FStrin
 		Session.TickWorld(0.016f);
 		Session.VerifyMenuUIOnlyInputMode(*this, MenuPC1, TEXT("Menu #1 Lobby"));
 
-		// Drop players from 4 down to 2.
-		TestTrue(TEXT("Leave player 4"), Lobby1->HandleLeaveLastPlayer());
-		TestTrue(TEXT("Leave player 3"), Lobby1->HandleLeaveLastPlayer());
-		TestEqual(TEXT("Joined player count reduced to 2"), Session.GameInstance->GetJoinedPlayerCount(), 2);
+		// Verify player count can both increase and decrease cleanly after returning to menu (1 -> 3 -> 2).
+		TestTrue(TEXT("Join player 2 in Menu #1"), Lobby1->HandleJoinNextPlayer());
+		TestTrue(TEXT("Join player 3 in Menu #1"), Lobby1->HandleJoinNextPlayer());
+		TestEqual(TEXT("Joined player count increased to 3 in Menu #1"), Session.GameInstance->GetJoinedPlayerCount(), 3);
+		TestTrue(TEXT("Leave player 3 in Menu #1"), Lobby1->HandleLeaveLastPlayer());
+		TestEqual(TEXT("Joined player count reduced to 2 in Menu #1"), Session.GameInstance->GetJoinedPlayerCount(), 2);
 
 		// Ready 2 players and start match.
+		TestFalse(TEXT("Start blocked before readiness in Menu #1"), Lobby1->HandleStartMatch());
 		TestTrue(TEXT("Ready P1 for 2-player match"), Lobby1->HandleTogglePlayerReady(0));
+		TestFalse(TEXT("Start blocked with 1/2 ready in Menu #1"), Lobby1->HandleStartMatch());
 		TestTrue(TEXT("Ready P2 for 2-player match"), Lobby1->HandleTogglePlayerReady(1));
 		TestTrue(TEXT("Launch 2-player match from lobby"), Lobby1->HandleStartMatch());
 		TestTrue(TEXT("Confirmed lobby roster set for 2 players"), Session.GameInstance->HasConfirmedLobbyRoster());
@@ -896,19 +906,20 @@ bool FRatRaceTaskMultiCycleRosterChangeAndLobbyCleanupTest::RunTest(const FStrin
 		TestTrue(TEXT("Cycle 2 returns to main menu"), PC0->RequestReturnToMainMenu());
 	}
 
-	// Return to L_MainMenu #2: 2 players preserved, readiness/confirmation cleared, add 3rd player.
+	// Return to L_MainMenu #2: extra player removed (only primary player 0 remains), assemble 3-player roster.
 	if (!Session.TransitionToWorldPreservingViewport(*this, AGameModeBase::StaticClass()))
 	{
 		return false;
 	}
 	TestEqual(TEXT("Same UGameViewportClient preserved after Cycle 2"), Session.PersistentViewport, InitialViewport);
-	TestEqual(TEXT("2 joined local players preserved in Menu #2"), Session.GameInstance->GetJoinedPlayerCount(), 2);
+	TestEqual(TEXT("Only primary local player remains in Menu #2 after 2-player match"), Session.GameInstance->GetJoinedPlayerCount(), 1);
 	TestEqual(TEXT("Ready player count reset to 0 in Menu #2"), Session.GameInstance->GetReadyPlayerCount(), 0);
 	TestFalse(TEXT("Confirmed lobby roster cleared in Menu #2"), Session.GameInstance->HasConfirmedLobbyRoster());
 
 	{
 		APlayerController* MenuPC2 = Session.CurrentWorld->GetFirstPlayerController();
 		UUserWidget* MenuWidget2 = MenuPC2 ? CreateWidget<UUserWidget>(MenuPC2, MenuClass) : nullptr;
+		TStrongObjectPtr<UUserWidget> MenuWidget2Guard(MenuWidget2);
 		URatRaceLobbySubsystem* Lobby2 = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
 		if (!TestNotNull(TEXT("Menu #2 PC valid"), MenuPC2) ||
 			!TestNotNull(TEXT("Menu #2 widget created"), MenuWidget2) ||
@@ -927,6 +938,7 @@ bool FRatRaceTaskMultiCycleRosterChangeAndLobbyCleanupTest::RunTest(const FStrin
 		Session.TickWorld(0.016f);
 		Session.VerifyMenuUIOnlyInputMode(*this, MenuPC2, TEXT("Menu #2 Lobby"));
 
+		TestTrue(TEXT("Join 2nd player in Menu #2"), Lobby2->HandleJoinNextPlayer());
 		TestTrue(TEXT("Join 3rd player in Menu #2"), Lobby2->HandleJoinNextPlayer());
 		TestEqual(TEXT("Joined player count increased to 3"), Session.GameInstance->GetJoinedPlayerCount(), 3);
 
@@ -1021,6 +1033,7 @@ bool FRatRaceTaskMultiCycleRosterChangeAndLobbyCleanupTest::RunTest(const FStrin
 
 	// Recreate WBP_MainMenu and verify clean re-attachment with no duplicated lobby panel.
 	UUserWidget* RecreatedMenuWidget = CreateWidget<UUserWidget>(CleanupMenuPC, MenuClass);
+	TStrongObjectPtr<UUserWidget> RecreatedMenuWidgetGuard(RecreatedMenuWidget);
 	if (!TestNotNull(TEXT("Recreated WBP_MainMenu created"), RecreatedMenuWidget) ||
 		!TestTrue(TEXT("Lobby re-attaches cleanly to recreated WBP_MainMenu"), CleanupLobby->AttachToMainMenu(RecreatedMenuWidget)))
 	{

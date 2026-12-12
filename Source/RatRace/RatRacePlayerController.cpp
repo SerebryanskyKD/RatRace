@@ -84,6 +84,39 @@ void ARatRacePlayerController::RestoreGameplayInputMode()
 	}
 }
 
+void ARatRacePlayerController::SetPauseMenuInputMode(TSharedPtr<SWidget> FocusWidget)
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	if (!LocalPlayer || LocalPlayer->GetLocalPlayerIndex() != 0)
+	{
+		return;
+	}
+
+	SetShowMouseCursor(true);
+
+	FInputModeUIOnly UIOnlyMode;
+	UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	if (FocusWidget.IsValid())
+	{
+		UIOnlyMode.SetWidgetToFocus(FocusWidget);
+	}
+	SetInputMode(UIOnlyMode);
+
+	UWorld* World = GetWorld();
+	if (UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr)
+	{
+		Viewport->SetIgnoreInput(true);
+		Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+		Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+	}
+
+	if (FSlateApplication::IsInitialized() && FocusWidget.IsValid())
+	{
+		FSlateApplication::Get().SetAllUserFocus(FocusWidget.ToSharedRef(), EFocusCause::SetDirectly);
+		FSlateApplication::Get().SetKeyboardFocus(FocusWidget.ToSharedRef(), EFocusCause::SetDirectly);
+	}
+}
+
 void ARatRacePlayerController::CleanupGameplayInput()
 {
 	if (MappingContext)
@@ -246,6 +279,50 @@ bool ARatRacePlayerController::HasReturnToMenuMappings() const
 		: (bHasGamepadB && !bHasM && !bHasEscape);
 }
 
+bool ARatRacePlayerController::RequestTogglePause()
+{
+	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
+	{
+		return GameMode->TogglePauseMenu();
+	}
+
+	return false;
+}
+
+bool ARatRacePlayerController::HasPauseMappings() const
+{
+	if (!MappingContext || !PauseAction)
+	{
+		return false;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const bool bExpectKeyboardMappings = bKeyboardForFirstPlayer && LocalPlayer && LocalPlayer->GetLocalPlayerIndex() == 0;
+
+	bool bHasGamepadStart = false;
+	bool bHasEscape = false;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		if (Mapping.Action != PauseAction)
+		{
+			continue;
+		}
+
+		if (Mapping.Key == EKeys::Gamepad_Special_Right)
+		{
+			bHasGamepadStart = true;
+		}
+		else if (Mapping.Key == EKeys::Escape)
+		{
+			bHasEscape = true;
+		}
+	}
+
+	return bExpectKeyboardMappings
+		? (bHasGamepadStart && bHasEscape)
+		: (bHasGamepadStart && !bHasEscape);
+}
+
 void ARatRacePlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
@@ -271,6 +348,7 @@ void ARatRacePlayerController::SetupInputComponent()
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Triggered, this, &ARatRacePlayerController::HandleGrabTriggered);
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Completed, this, &ARatRacePlayerController::HandleGrabCompleted);
 	EnhancedInput->BindAction(ReturnToMenuAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandleReturnToMenuStarted);
+	EnhancedInput->BindAction(PauseAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandlePauseStarted);
 }
 
 void ARatRacePlayerController::CreateInputActions()
@@ -291,6 +369,10 @@ void ARatRacePlayerController::CreateInputActions()
 
 	ReturnToMenuAction = NewObject<UInputAction>(this, TEXT("IA_ReturnToMenu"));
 	ReturnToMenuAction->ValueType = EInputActionValueType::Boolean;
+
+	PauseAction = NewObject<UInputAction>(this, TEXT("IA_Pause"));
+	PauseAction->ValueType = EInputActionValueType::Boolean;
+	PauseAction->bTriggerWhenPaused = true;
 }
 
 void ARatRacePlayerController::AddMappingContext()
@@ -324,6 +406,7 @@ void ARatRacePlayerController::AddMappingContext()
 		MappingContext->MapKey(JumpAction, EKeys::Gamepad_FaceButton_Bottom);
 		MappingContext->MapKey(GrabAction, EKeys::Gamepad_RightTrigger);
 		MappingContext->MapKey(ReturnToMenuAction, EKeys::Gamepad_FaceButton_Right);
+		MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);
 
 		// Keyboard always routes to the first local player, so only map it there.
 		if (bKeyboardForFirstPlayer && LocalPlayer->GetLocalPlayerIndex() == 0)
@@ -344,6 +427,7 @@ void ARatRacePlayerController::AddMappingContext()
 			MappingContext->MapKey(GrabAction, EKeys::E);
 			MappingContext->MapKey(ReturnToMenuAction, EKeys::M);
 			MappingContext->MapKey(ReturnToMenuAction, EKeys::Escape);
+			MappingContext->MapKey(PauseAction, EKeys::Escape);
 		}
 	}
 
@@ -367,6 +451,14 @@ void ARatRacePlayerController::ViewArenaCamera()
 
 void ARatRacePlayerController::HandleMove(const FInputActionValue& Value)
 {
+	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
+	{
+		if (GameMode->IsMatchPaused())
+		{
+			return;
+		}
+	}
+
 	APawn* ControlledPawn = GetPawn();
 	if (!ControlledPawn)
 	{
@@ -390,6 +482,10 @@ void ARatRacePlayerController::HandleJumpStarted()
 {
 	if (ARatRaceGameMode* GameMode = GetWorld()->GetAuthGameMode<ARatRaceGameMode>())
 	{
+		if (GameMode->IsMatchPaused())
+		{
+			return;
+		}
 		if (GameMode->GetMatchPhase() == ERatRaceMatchPhase::MatchResults)
 		{
 			GameMode->StartNextMatch();
@@ -419,7 +515,7 @@ void ARatRacePlayerController::HandleGrabTriggered()
 {
 	if (ARatRaceGameMode* GameMode = GetWorld()->GetAuthGameMode<ARatRaceGameMode>())
 	{
-		if (GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing)
+		if (GameMode->IsMatchPaused() || GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing)
 		{
 			return;
 		}
@@ -447,7 +543,19 @@ void ARatRacePlayerController::HandleGrabCompleted()
 
 void ARatRacePlayerController::HandleReturnToMenuStarted()
 {
+	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
+	{
+		if (GameMode->IsMatchPaused())
+		{
+			return;
+		}
+	}
 	RequestReturnToMainMenu();
+}
+
+void ARatRacePlayerController::HandlePauseStarted()
+{
+	RequestTogglePause();
 }
 
 void ARatRacePlayerController::OnUnPossess()
