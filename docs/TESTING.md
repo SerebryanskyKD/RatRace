@@ -20,6 +20,10 @@
 | `RatRace.Task.Tb265654e101d4c81.*` | Конфигурация упаковки Windows (`DefaultGame.ini`, `DefaultEngine.ini`, `MapsToCook`, NonUFS `Movies`), настройки CDO и валидация путей карт |
 | `RatRace.Packaging.IoStoreMapValidation` | Регрессия валидации путей карт в IoStore-сборках (непустой путь без расширения `EPackageExtension::EmptyString`), принятие `L_MainMenu`/`L_RatRace` и отклонение не-карт (`WBP_MainMenu`) |
 | `RatRace.Packaging.MenuMediaSourceRelativeAndGcSafe` | Регрессия относительного пути `./Movies/RatRaceMenuBackground.mp4` в сохранённом `UFileMediaSource`, валидация `MP_Menu`/`MP_Menu_Video` и восстановление кэша `ResolvedFullPath` через `SetFilePath` |
+| `RatRace.Lobby.RematchPreservesAndMenuResetsRoster` | Разделение повторного матча (сохранение состава, локальных игроков и цветов при сбросе счёта) и возврата в меню (удаление лишних `ULocalPlayer`, сброс готовности/подтверждённого состава/мини-игры), цикл 4 → 2 → 3 игрока |
+| `RatRace.Pause.OpenResumeTimersAndInputRecovery` | Биндинги паузы (`Esc` / `Gamepad Start`) без конфликтов с `ReturnToMenu`, заморозка игрового таймера и таймера атак «Кошачьих лап», навигация `SRatRacePauseMenu` и восстановление `GameOnly`-ввода и движения после продолжения |
+| `RatRace.Pause.ExitFromAllPhasesAndCleanup` | Выход из матча через меню паузы с подтверждением в фазах `Countdown`, `Playing`, `RoundResults` (очистка угроз, таймеров, захвата хвоста, HUD, лишних игроков), отклонение невалидной карты и блокировка паузы в `MatchResults` |
+| `RatRace.Pause.ExitMidMatchAndRelaunchWithNewRoster` | Сквозной сценарий прерывания матча на 4 игроков через паузу во время активного раунда → возврат в меню (1 игрок, мир снят с паузы) → сбор нового состава на 2 игроков → запуск арены с новым составом и восстановленным вводом |
 
 После сборки `RatRaceEditor Win64 Development` выберите ветку `RatRace` в окне Test Automation редактора или запустите `UnrealEditor-Cmd.exe` из PowerShell. Укажите внешний каталог для отчёта и журнала.
 
