@@ -121,3 +121,39 @@
 - Упакована новая сборка `Windows x64 Development` через `Scripts/PackageWindowsDemo.ps1` в отдельный каталог `WindowsDemo-Development-v2` (предыдущая сборка `WindowsDemo-Development` сохранена без изменений).
 - Автоматический дымовой запуск упакованного `RatRace.exe` подтвердил: загрузку `L_MainMenu` без ошибок валидации медиа, успешное открытие и запуск `RatRaceMenuBackground.mp4` подсистемой `WmfMedia` (`MP_Menu.OpenSource`, `MP_Menu.Play`, `Session Started`, длительность `17.055s`), загрузку `L_RatRace` без ошибок и штатное завершение по закрытию окна (`ExitCode=0`).
 - Визуальная проверка фонового видео меню, возврат в главное меню из результатов матча, очистка HUD/лобби, повторный запуск арены и штатное закрытие остаются в статусе `ManualPending` до ручной приёмки владельцем.
+
+## 20 декабря 2026 года — результаты ручной приёмки Windows v2, исправление сброса лобби, меню паузы и упаковка Windows v3
+
+### Фактические результаты ручной приёмки Windows x64 Development v2 (`863942d`)
+
+- **Подтверждено вручную:** фоновое видео главного меню; повторный матч по `Space`; возврат в главное меню по `M` и `Escape` из результатов матча; исчезновение HUD предыдущего матча; повторный запуск арены; управление после повторного перехода; штатное закрытие игры.
+- **Провалено / выявлено:**
+  - состав участников предыдущего матча не очищался при возврате в меню;
+  - после возвращения в меню не удавалось заново изменить количество игроков (новая игра запускалась с прежним составом);
+  - во время активного матча отсутствовала возможность выйти в главное меню.
+- Физические геймпады не проверялись (отсутствуют устройства).
+
+### Первопричина и исправление сброса/перенастройки лобби (P0)
+
+- Установлена двойная первопричина:
+  1. `UCoopGameInstance::ReturnToMainMenu()` вызывал только `ResetLobbyReadiness()`, оставляя всех лишних `ULocalPlayer` (`1..N-1`) и `SelectedLevelMapPath` от предыдущего матча.
+  2. `URatRaceLobbySubsystem::FindLiveMainMenuWidget()` искал `WBP_MainMenu` через `TObjectIterator<UUserWidget>` без проверки `Widget->IsInViewport()`. Поскольку `Outer` виджета — постоянный `UCoopGameInstance`, несобранный GC старый `WBP_MainMenu` от предыдущего посещения меню возвращал новый `UWorld` и перехватывал привязку подсистемы лобби у нового видимого `WBP_MainMenu`. В результате видимое меню оставалось без панели лобби, а нажатие карточки `Cat Paws` вызывало исходный Blueprint `OpenLevel` с сохранившимся старым составом игроков.
+- В `UCoopGameInstance` добавлен метод `ResetLobbyForMainMenu()`, вызываемый из `ReturnToMainMenu()`: удаляет всех лишних `ULocalPlayer` (`Index = N-1..1`) вместе с их контроллерами и пешками, сохраняет основного игрока 0, сбрасывает готовность, подтверждённый состав и выбранную мини-игру и обновляет назначение геймпадов.
+- В `URatRaceLobbySubsystem::FindLiveMainMenuWidget()` добавлена обязательная проверка `Widget->IsInViewport()`, исключающая привязку к устаревшим несобранным виджетам.
+- Сценарий повторного матча (`ARatRaceGameMode::StartNextMatch`) сохранён отдельно: сохраняет текущий состав, локальных игроков и цвета при сбросе счёта и состояния раундов.
+
+### Реализация меню паузы во время активного матча (P0)
+
+- Добавлен минимальный модальный Slate-виджет `SRatRacePauseMenu` в стиле палитры лобби и HUD с двумя экранами: основной (`Resume`, `Main Menu`) и подтверждение выхода (`Confirm Exit`, `Cancel`), поддержкой мыши, клавиатуры и геймпадов (с удержанием фокуса при кликах и `SetAllUserFocus`).
+- В `ARatRacePlayerController` добавлено действие `IA_Pause` (`bTriggerWhenPaused = true`) на `Escape` (игрок 0) и `Gamepad_Special_Right` (Start, все игроки) и метод `SetPauseMenuInputMode`. Сохранена полная совместимость с `ReturnToMenuAction` в `MatchResults` и повторным матчем по `Space`.
+- В `FRatRaceGamepadRouter` добавлен пропуск событий геймпада при `Client->IgnoreInput()`, чтобы навигация по меню паузы с геймпада доходила до Slate UI.
+- В `ARatRaceGameMode` добавлены `OpenPauseMenu`, `ResumeMatch`, `TogglePauseMenu`, `RequestExitToMainMenuConfirmation`, `CancelExitToMainMenuConfirmation`, `ConfirmExitMatchToMainMenu` и общий помощник `ExecuteReturnToMainMenu`. Пауза использует штатный `UGameplayStatics::SetGamePaused`, благодаря чему автоматически замораживаются мир, игровые таймеры и угрозы без жёсткой привязки к механике «Кошачьих лап».
+- В `ARatRaceHUD` включён `bTickEvenWhenPaused = true` и добавлено монтирование/снятие `SRatRacePauseMenu` (ZOrder 20) с полной очисткой при продолжении, возврате в меню и в `EndPlay`.
+
+### Сборка, автоматические тесты и упаковка Windows v3
+
+- `RatRaceEditor Win64 Development` собран успешно (0 ошибок).
+- Полный набор UE Automation `RatRace`: **34 из 34 пройдено, 0 провалено** (все 30 существовавших + 4 новых регрессионных теста в `RatRacePauseAndLobbyResetTests.cpp`, а также усиленные проверки сброса в `RatRaceReturnToMenuTests.cpp` и `RatRaceReturnToMenuCleanupTests.cpp`).
+- Упакована сборка `Windows x64 Development` v3 через `Scripts/PackageWindowsDemo.ps1` в отдельный каталог `WindowsDemo-Development-v3` (сборки v1 и v2 сохранены без изменений).
+- Автоматический дымовой запуск `RatRace.exe` v3 подтвердил загрузку `L_MainMenu` (0.249 с, без ошибок валидации медиа) и `L_RatRace` (0.069 с, `RatRaceGameMode`, 4 игрока по умолчанию при прямом запуске) и штатное закрытие обоих запусков (`ExitCode=0`).
+- Ручная приёмка перенастройки лобби (4 → 2 → 3 игрока) и меню паузы в Windows-сборке v3 остаётся в статусе `ManualPending`.
