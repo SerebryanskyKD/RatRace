@@ -56,10 +56,45 @@ namespace RatRaceLobbyUI
 	const FLinearColor ActionButtonTint(0.92f, 0.78f, 0.48f, 1.0f);
 	const FLinearColor LeaveButtonTint(0.85f, 0.36f, 0.32f, 1.0f);
 
+	bool ResolveKnownMiniGameInfo(const FString& LevelMapPath, FText& OutTitle, FText& OutRules)
+	{
+		if (LevelMapPath.EndsWith(TEXT("L_RatRace"), ESearchCase::IgnoreCase))
+		{
+			OutTitle = FText::FromString(TEXT("Cat Paws"));
+			OutRules = FText::FromString(TEXT("Rules: Dodge the cat paws and survive until the timer ends. Surviving rats earn 1 point."));
+			return true;
+		}
+
+		if (LevelMapPath.EndsWith(TEXT("L_PlagueRat"), ESearchCase::IgnoreCase))
+		{
+			OutTitle = FText::FromString(TEXT("Plague Rat"));
+			OutRules = FText::FromString(TEXT("Rules: One rat starts plagued. Bite another rat (E / RT) to pass it on. Whoever is plagued at 0s loses; healthy rats earn 1 point."));
+			return true;
+		}
+
+		return false;
+	}
+
 	FText DeriveCardTitle(UUserWidget* CardWidget, const FString& LevelMapPath, int32 CardIndex)
 	{
+		FText KnownTitle;
+		FText KnownRules;
+		if (ResolveKnownMiniGameInfo(LevelMapPath, KnownTitle, KnownRules))
+		{
+			return KnownTitle;
+		}
+
 		if (CardWidget && CardWidget->WidgetTree)
 		{
+			if (const UTextBlock* CardTitleBlock = Cast<UTextBlock>(CardWidget->WidgetTree->FindWidget(TEXT("CardTitle"))))
+			{
+				const FText Candidate = CardTitleBlock->GetText();
+				if (!Candidate.IsEmpty())
+				{
+					return Candidate;
+				}
+			}
+
 			TArray<UWidget*> ChildWidgets;
 			CardWidget->WidgetTree->GetAllWidgets(ChildWidgets);
 			for (UWidget* Child : ChildWidgets)
@@ -73,11 +108,6 @@ namespace RatRaceLobbyUI
 					}
 				}
 			}
-		}
-
-		if (LevelMapPath.EndsWith(TEXT("L_RatRace"), ESearchCase::IgnoreCase))
-		{
-			return FText::FromString(TEXT("Cat Paws"));
 		}
 
 		if (!LevelMapPath.IsEmpty())
@@ -189,6 +219,7 @@ void URatRaceLobbySubsystem::DetachFromMainMenu()
 	LobbyPanelRoot.Reset();
 	LobbyHeaderText.Reset();
 	SelectedMiniGameText.Reset();
+	SelectedMiniGameRulesText.Reset();
 	LobbyStatusText.Reset();
 	JoinPlayerButton.Reset();
 	JoinPlayerButtonLabel.Reset();
@@ -386,9 +417,25 @@ void URatRaceLobbySubsystem::BindMiniGameCards()
 		}
 
 		Binding.DisplayTitle = RatRaceLobbyUI::DeriveCardTitle(CardWidget, Binding.LevelMapPath, Index);
+		FText KnownTitle;
+		FText KnownRules;
+		if (RatRaceLobbyUI::ResolveKnownMiniGameInfo(Binding.LevelMapPath, KnownTitle, KnownRules))
+		{
+			Binding.DisplayTitle = KnownTitle;
+			Binding.RulesSummary = KnownRules;
+		}
 
 		if (CardWidget->WidgetTree)
 		{
+			Binding.CardTitleText = Cast<UTextBlock>(CardWidget->WidgetTree->FindWidget(TEXT("CardTitle")));
+			if (UTextBlock* TitleBlock = Binding.CardTitleText.Get())
+			{
+				if (!Binding.LevelMapPath.IsEmpty())
+				{
+					TitleBlock->SetText(Binding.DisplayTitle);
+				}
+			}
+
 			Binding.CardButton = Cast<UButton>(CardWidget->WidgetTree->FindWidget(TEXT("CardButton")));
 			if (UButton* Button = Binding.CardButton.Get())
 			{
@@ -428,6 +475,7 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 		LobbyPanelRoot = ExistingPanel;
 		LobbyHeaderText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_LobbyHeader")));
 		SelectedMiniGameText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_SelectedMiniGame")));
+		SelectedMiniGameRulesText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_SelectedMiniGameRules")));
 		LobbyStatusText = Cast<UTextBlock>(Tree->FindWidget(TEXT("Text_LobbyStatus")));
 		JoinPlayerButton = Cast<UButton>(Tree->FindWidget(TEXT("Btn_LobbyJoinPlayer")));
 		JoinPlayerButtonLabel = Cast<UTextBlock>(Tree->FindWidget(TEXT("Label_LobbyJoinPlayer")));
@@ -594,6 +642,17 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 		SSlot->SetVerticalAlignment(VAlign_Center);
 	}
 	SelectedMiniGameText = SelectedText;
+
+	UTextBlock* RulesText = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Text_SelectedMiniGameRules"));
+	RulesText->SetFont(BodyFont);
+	RulesText->SetColorAndOpacity(FSlateColor(RatRaceLobbyUI::MutedTextColor));
+	RulesText->SetAutoWrapText(true);
+	if (UVerticalBoxSlot* RulesSlot = RootVBox->AddChildToVerticalBox(RulesText))
+	{
+		RulesSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		RulesSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+	}
+	SelectedMiniGameRulesText = RulesText;
 
 	// Player slots row (4 slots side-by-side).
 	UHorizontalBox* SlotsRow = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("LobbySlotsRow"));
@@ -861,6 +920,22 @@ void URatRaceLobbySubsystem::RefreshLobbyUI()
 		}
 	}
 
+	if (UTextBlock* RulesBlock = SelectedMiniGameRulesText.Get())
+	{
+		FText RulesToShow;
+		if (MiniGameCards.IsValidIndex(SelectedCardIndex) && !MiniGameCards[SelectedCardIndex].RulesSummary.IsEmpty())
+		{
+			RulesToShow = MiniGameCards[SelectedCardIndex].RulesSummary;
+		}
+		else if (CoopGI && CoopGI->HasValidSelectedMiniGame())
+		{
+			FText KnownTitle;
+			RatRaceLobbyUI::ResolveKnownMiniGameInfo(CoopGI->GetSelectedLevelMapPath(), KnownTitle, RulesToShow);
+		}
+		RulesBlock->SetText(RulesToShow);
+		RulesBlock->SetVisibility(RulesToShow.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+
 	for (int32 SlotIndex = 0; SlotIndex < LobbySlots.Num(); ++SlotIndex)
 	{
 		const FLobbySlotWidgets& Slot = LobbySlots[SlotIndex];
@@ -995,6 +1070,14 @@ void URatRaceLobbySubsystem::RefreshMiniGameCardVisuals()
 				: (bSelected ? RatRaceLobbyUI::SelectedCardTint : RatRaceLobbyUI::UnselectedCardTint);
 			CardWidget->SetColorAndOpacity(Tint);
 		}
+
+		if (UTextBlock* TitleBlock = Binding.CardTitleText.Get())
+		{
+			if (bAvailable && !Binding.DisplayTitle.IsEmpty())
+			{
+				TitleBlock->SetText(Binding.DisplayTitle);
+			}
+		}
 	}
 }
 
@@ -1077,7 +1160,7 @@ bool URatRaceLobbySubsystem::SelectMiniGameCard(int32 CardIndex)
 
 	if (Binding.LevelMapPath.IsEmpty() || !CoopGI->SetSelectedMiniGame(Binding.LevelMapPath, Binding.DisplayTitle))
 	{
-		TransientNoticeText = FText::FromString(TEXT("This mini-game is not available yet — select Cat Paws"));
+		TransientNoticeText = FText::FromString(TEXT("This mini-game is not available yet — select Cat Paws or Plague Rat"));
 		RefreshLobbyUI();
 		return false;
 	}
@@ -1295,6 +1378,21 @@ UButton* URatRaceLobbySubsystem::GetReadyButton(int32 SlotIndex) const
 UButton* URatRaceLobbySubsystem::GetLeaveButton(int32 SlotIndex) const
 {
 	return LobbySlots.IsValidIndex(SlotIndex) ? LobbySlots[SlotIndex].LeaveButton.Get() : nullptr;
+}
+
+FText URatRaceLobbySubsystem::GetMiniGameCardTitle(int32 CardIndex) const
+{
+	return MiniGameCards.IsValidIndex(CardIndex) ? MiniGameCards[CardIndex].DisplayTitle : FText::GetEmpty();
+}
+
+FText URatRaceLobbySubsystem::GetMiniGameCardRules(int32 CardIndex) const
+{
+	return MiniGameCards.IsValidIndex(CardIndex) ? MiniGameCards[CardIndex].RulesSummary : FText::GetEmpty();
+}
+
+FString URatRaceLobbySubsystem::GetMiniGameCardMapPath(int32 CardIndex) const
+{
+	return MiniGameCards.IsValidIndex(CardIndex) ? MiniGameCards[CardIndex].LevelMapPath : FString();
 }
 
 void URatRaceLobbySubsystem::HandleButtonAction(ERatRaceLobbyButtonAction Action, int32 Index)

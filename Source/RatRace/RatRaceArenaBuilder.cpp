@@ -69,6 +69,19 @@ void ARatRaceArenaBuilder::BeginPlay()
 	BuildArena();
 }
 
+void ARatRaceArenaBuilder::ApplyVisualTheme(
+	const FLinearColor& InFloorColor,
+	const FLinearColor& InPrimaryPlatformColor,
+	const FLinearColor& InSecondaryPlatformColor)
+{
+	FloorColor = InFloorColor;
+	const FLinearColor ThemePlatformColors[] = { InPrimaryPlatformColor, InSecondaryPlatformColor };
+	for (int32 i = 0; i < Platforms.Num(); ++i)
+	{
+		Platforms[i].Color = ThemePlatformColors[i % UE_ARRAY_COUNT(ThemePlatformColors)];
+	}
+}
+
 void ARatRaceArenaBuilder::BuildArena()
 {
 	if (bBuilt)

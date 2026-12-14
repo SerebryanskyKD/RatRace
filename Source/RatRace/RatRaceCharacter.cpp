@@ -16,6 +16,10 @@ namespace RatRaceCharacter
 	// Engine basic shapes are 100x100x100 uu and centered on their pivot.
 	constexpr float BasicShapeSize = 100.f;
 	const FName ColorParam(TEXT("Color"));
+	const FLinearColor PlagueGreenColor(0.24f, 0.94f, 0.16f);
+	const FLinearColor PlagueFlashColor(0.75f, 1.0f, 0.25f);
+	const FLinearColor StunAmberColor(1.0f, 0.78f, 0.10f);
+	const FVector BasePlagueAuraScale(1.45f, 1.45f, 0.04f);
 }
 
 ARatRaceCharacter::ARatRaceCharacter()
@@ -33,6 +37,7 @@ ARatRaceCharacter::ARatRaceCharacter()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMaterial(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 
 	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
@@ -60,23 +65,54 @@ ARatRaceCharacter::ARatRaceCharacter()
 	Tail->SetupAttachment(GetCapsuleComponent());
 	Tail->SetRelativeLocation(FVector(-145.f, 0.f, -75.f));
 
+	PlagueAuraMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlagueAuraMesh"));
+	PlagueAuraMesh->SetupAttachment(GetCapsuleComponent());
+	PlagueAuraMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PlagueAuraMesh->SetRelativeScale3D(BasePlagueAuraScale);
+	PlagueAuraMesh->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight + 4.f));
+	PlagueAuraMesh->SetVisibility(false);
+
+	PlagueMarkerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlagueMarkerMesh"));
+	PlagueMarkerMesh->SetupAttachment(GetCapsuleComponent());
+	PlagueMarkerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PlagueMarkerMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 0.45f));
+	PlagueMarkerMesh->SetRelativeLocation(FVector(0.f, 0.f, CapsuleHalfHeight + 55.f));
+	PlagueMarkerMesh->SetVisibility(false);
+
+	StunMarkerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StunMarkerMesh"));
+	StunMarkerMesh->SetupAttachment(GetCapsuleComponent());
+	StunMarkerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StunMarkerMesh->SetRelativeScale3D(FVector(0.65f, 0.65f, 0.12f));
+	StunMarkerMesh->SetRelativeLocation(FVector(0.f, 0.f, CapsuleHalfHeight + 102.f));
+	StunMarkerMesh->SetVisibility(false);
+
 	if (CylinderMesh.Succeeded())
 	{
 		BodyMesh->SetStaticMesh(CylinderMesh.Object);
+		TailMesh->SetStaticMesh(CylinderMesh.Object);
+		PlagueAuraMesh->SetStaticMesh(CylinderMesh.Object);
+		StunMarkerMesh->SetStaticMesh(CylinderMesh.Object);
 	}
 	if (CubeMesh.Succeeded())
 	{
 		NoseMesh->SetStaticMesh(CubeMesh.Object);
 	}
-	if (CylinderMesh.Succeeded())
+	if (SphereMesh.Succeeded())
 	{
-		TailMesh->SetStaticMesh(CylinderMesh.Object);
+		PlagueMarkerMesh->SetStaticMesh(SphereMesh.Object);
+	}
+	else if (CylinderMesh.Succeeded())
+	{
+		PlagueMarkerMesh->SetStaticMesh(CylinderMesh.Object);
 	}
 	if (ShapeMaterial.Succeeded())
 	{
 		BodyMesh->SetMaterial(0, ShapeMaterial.Object);
 		NoseMesh->SetMaterial(0, ShapeMaterial.Object);
 		TailMesh->SetMaterial(0, ShapeMaterial.Object);
+		PlagueAuraMesh->SetMaterial(0, ShapeMaterial.Object);
+		PlagueMarkerMesh->SetMaterial(0, ShapeMaterial.Object);
+		StunMarkerMesh->SetMaterial(0, ShapeMaterial.Object);
 	}
 
 	ApplyMovementSettings();
@@ -91,6 +127,9 @@ void ARatRaceCharacter::PostInitializeComponents()
 
 	BodyMaterial = BodyMesh->CreateDynamicMaterialInstance(0);
 	NoseMaterial = NoseMesh->CreateDynamicMaterialInstance(0);
+	PlagueAuraMaterial = PlagueAuraMesh->CreateDynamicMaterialInstance(0);
+	PlagueMarkerMaterial = PlagueMarkerMesh->CreateDynamicMaterialInstance(0);
+	StunMarkerMaterial = StunMarkerMesh->CreateDynamicMaterialInstance(0);
 	if (BodyMaterial)
 	{
 		TailMesh->SetMaterial(0, BodyMaterial);
@@ -99,7 +138,29 @@ void ARatRaceCharacter::PostInitializeComponents()
 	{
 		NoseMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, NoseColor);
 	}
+	if (PlagueAuraMaterial)
+	{
+		PlagueAuraMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, RatRaceCharacter::PlagueGreenColor);
+	}
+	if (PlagueMarkerMaterial)
+	{
+		PlagueMarkerMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, RatRaceCharacter::PlagueGreenColor);
+	}
+	if (StunMarkerMaterial)
+	{
+		StunMarkerMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, RatRaceCharacter::StunAmberColor);
+	}
 	SetPlayerColor(PlayerColor);
+	ClearPlagueVisualAndMovementState();
+}
+
+void ARatRaceCharacter::AddMovementInput(FVector WorldDirection, float ScaleValue, bool bForce)
+{
+	if (bPlagueStunned)
+	{
+		return;
+	}
+	Super::AddMovementInput(WorldDirection, ScaleValue, bForce);
 }
 
 void ARatRaceCharacter::SetPlayerColor(FLinearColor InColor)
@@ -111,13 +172,115 @@ void ARatRaceCharacter::SetPlayerColor(FLinearColor InColor)
 	}
 }
 
+void ARatRaceCharacter::SetPlagueInfected(bool bInInfected)
+{
+	bPlagueInfected = bInInfected;
+	if (PlagueAuraMesh)
+	{
+		PlagueAuraMesh->SetVisibility(bPlagueInfected);
+	}
+	if (PlagueMarkerMesh)
+	{
+		PlagueMarkerMesh->SetVisibility(bPlagueInfected);
+	}
+	if (!bPlagueInfected)
+	{
+		SetPlagueTransferFlash(0.f);
+	}
+}
+
+void ARatRaceCharacter::SetPlagueStunned(bool bInStunned)
+{
+	bPlagueStunned = bInStunned;
+	if (StunMarkerMesh)
+	{
+		StunMarkerMesh->SetVisibility(bPlagueStunned);
+	}
+	if (bPlagueStunned)
+	{
+		StopJumping();
+		if (Tail)
+		{
+			Tail->Release();
+		}
+		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+		{
+			Movement->Velocity.X = 0.f;
+			Movement->Velocity.Y = 0.f;
+		}
+	}
+	RefreshMovementSpeed();
+}
+
+void ARatRaceCharacter::SetSpeedMultiplier(float InMultiplier)
+{
+	SpeedMultiplier = FMath::Max(0.1f, InMultiplier);
+	RefreshMovementSpeed();
+}
+
+void ARatRaceCharacter::SetPlagueTransferFlash(float Alpha)
+{
+	TransferFlashAlpha = FMath::Clamp(Alpha, 0.f, 1.f);
+	if (PlagueAuraMesh)
+	{
+		const float RingScaleBoost = TransferFlashAlpha > 0.f ? (1.f + 1.15f * (1.f - TransferFlashAlpha)) : 1.f;
+		PlagueAuraMesh->SetRelativeScale3D(FVector(
+			RatRaceCharacter::BasePlagueAuraScale.X * RingScaleBoost,
+			RatRaceCharacter::BasePlagueAuraScale.Y * RingScaleBoost,
+			RatRaceCharacter::BasePlagueAuraScale.Z));
+	}
+	if (PlagueAuraMaterial)
+	{
+		const FLinearColor BlendedColor = FMath::Lerp(
+			RatRaceCharacter::PlagueGreenColor,
+			RatRaceCharacter::PlagueFlashColor,
+			TransferFlashAlpha);
+		PlagueAuraMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, BlendedColor);
+	}
+}
+
+void ARatRaceCharacter::ClearPlagueVisualAndMovementState()
+{
+	bPlagueInfected = false;
+	bPlagueStunned = false;
+	SpeedMultiplier = 1.f;
+	TransferFlashAlpha = 0.f;
+
+	if (PlagueAuraMesh)
+	{
+		PlagueAuraMesh->SetRelativeScale3D(RatRaceCharacter::BasePlagueAuraScale);
+		PlagueAuraMesh->SetVisibility(false);
+	}
+	if (PlagueMarkerMesh)
+	{
+		PlagueMarkerMesh->SetVisibility(false);
+	}
+	if (StunMarkerMesh)
+	{
+		StunMarkerMesh->SetVisibility(false);
+	}
+	if (PlagueAuraMaterial)
+	{
+		PlagueAuraMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, RatRaceCharacter::PlagueGreenColor);
+	}
+	RefreshMovementSpeed();
+}
+
 void ARatRaceCharacter::ApplyMovementSettings()
 {
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->bOrientRotationToMovement = true;
 	Movement->RotationRate = FRotator(0.f, TurnRateYaw, 0.f);
-	Movement->MaxWalkSpeed = WalkSpeed;
 	Movement->JumpZVelocity = JumpVelocity;
 	Movement->AirControl = AirControlAmount;
 	Movement->GravityScale = GravityScaleAmount;
+	RefreshMovementSpeed();
+}
+
+void ARatRaceCharacter::RefreshMovementSpeed()
+{
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->MaxWalkSpeed = bPlagueStunned ? 0.f : (WalkSpeed * SpeedMultiplier);
+	}
 }

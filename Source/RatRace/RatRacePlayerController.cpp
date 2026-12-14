@@ -136,6 +136,7 @@ void ARatRacePlayerController::CleanupGameplayInput()
 	}
 
 	RegisteredLocalPlayer.Reset();
+	bConsumeCurrentInteractHold = false;
 	ResetIgnoreMoveInput();
 
 	ARatRaceCharacter* PawnRat = Cast<ARatRaceCharacter>(GetPawn());
@@ -345,6 +346,7 @@ void ARatRacePlayerController::SetupInputComponent()
 	EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ARatRacePlayerController::HandleMove);
 	EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandleJumpStarted);
 	EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &ARatRacePlayerController::HandleJumpCompleted);
+	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandleGrabStarted);
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Triggered, this, &ARatRacePlayerController::HandleGrabTriggered);
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Completed, this, &ARatRacePlayerController::HandleGrabCompleted);
 	EnhancedInput->BindAction(ReturnToMenuAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandleReturnToMenuStarted);
@@ -453,7 +455,7 @@ void ARatRacePlayerController::HandleMove(const FInputActionValue& Value)
 {
 	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
 	{
-		if (GameMode->IsMatchPaused())
+		if (GameMode->IsMatchPaused() || !GameMode->CanPlayerMoveOrJump(this))
 		{
 			return;
 		}
@@ -491,7 +493,7 @@ void ARatRacePlayerController::HandleJumpStarted()
 			GameMode->StartNextMatch();
 			return;
 		}
-		if (GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing)
+		if (GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing || !GameMode->CanPlayerMoveOrJump(this))
 		{
 			return;
 		}
@@ -511,11 +513,70 @@ void ARatRacePlayerController::HandleJumpCompleted()
 	}
 }
 
-void ARatRacePlayerController::HandleGrabTriggered()
+bool ARatRacePlayerController::RequestInteractAction()
 {
-	if (ARatRaceGameMode* GameMode = GetWorld()->GetAuthGameMode<ARatRaceGameMode>())
+	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
 	{
 		if (GameMode->IsMatchPaused() || GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing)
+		{
+			return false;
+		}
+
+		if (GameMode->HandleInteractActionStarted(this))
+		{
+			return true;
+		}
+
+		if (!GameMode->CanPlayerUseTailGrab(this))
+		{
+			return false;
+		}
+	}
+
+	if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(GetPawn()))
+	{
+		if (URatRaceTailComponent* Tail = Rat->GetTail())
+		{
+			return Tail->TryGrab();
+		}
+	}
+
+	return false;
+}
+
+void ARatRacePlayerController::HandleGrabStarted()
+{
+	bConsumeCurrentInteractHold = false;
+	if (ARatRaceGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ARatRaceGameMode>() : nullptr)
+	{
+		if (GameMode->IsMatchPaused() || GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing)
+		{
+			bConsumeCurrentInteractHold = true;
+			return;
+		}
+
+		// Mode-specific interact (e.g., Plague Rat bite) consumes the entire button press so releasing or
+		// continuing to hold the same button never accidentally grabs a tail right after role transfer.
+		if (GameMode->HandleInteractActionStarted(this))
+		{
+			bConsumeCurrentInteractHold = true;
+			return;
+		}
+	}
+}
+
+void ARatRacePlayerController::HandleGrabTriggered()
+{
+	if (bConsumeCurrentInteractHold)
+	{
+		return;
+	}
+
+	if (ARatRaceGameMode* GameMode = GetWorld()->GetAuthGameMode<ARatRaceGameMode>())
+	{
+		if (GameMode->IsMatchPaused()
+			|| GameMode->GetMatchPhase() != ERatRaceMatchPhase::Playing
+			|| !GameMode->CanPlayerUseTailGrab(this))
 		{
 			return;
 		}
@@ -532,6 +593,7 @@ void ARatRacePlayerController::HandleGrabTriggered()
 
 void ARatRacePlayerController::HandleGrabCompleted()
 {
+	bConsumeCurrentInteractHold = false;
 	if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(GetPawn()))
 	{
 		if (URatRaceTailComponent* Tail = Rat->GetTail())
@@ -568,6 +630,7 @@ void ARatRacePlayerController::OnUnPossess()
 		}
 	}
 
+	bConsumeCurrentInteractHold = false;
 	ControlledRat.Reset();
 	Super::OnUnPossess();
 }

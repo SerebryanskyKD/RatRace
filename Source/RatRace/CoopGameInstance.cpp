@@ -450,7 +450,7 @@ FText UCoopGameInstance::GetLobbyStartBlockedReason() const
 {
     if (!HasValidSelectedMiniGame())
     {
-        return FText::FromString(TEXT("Select an available mini-game (Cat Paws)"));
+        return FText::FromString(TEXT("Select an available mini-game (Cat Paws or Plague Rat)"));
     }
 
     const int32 JoinedCount = GetJoinedPlayerCount();

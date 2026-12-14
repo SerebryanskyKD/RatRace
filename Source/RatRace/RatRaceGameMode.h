@@ -7,6 +7,7 @@
 class ACameraActor;
 class ARatRaceArenaBuilder;
 class ARatRaceCatPawsHazard;
+class ARatRacePlayerController;
 
 UENUM(BlueprintType)
 enum class ERatRaceMatchPhase : uint8
@@ -39,6 +40,12 @@ struct RATRACE_API FRatRacePlayerHudInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	bool bIsMatchWinner = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bIsPlague = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	bool bIsStunned = false;
 };
 
 USTRUCT(BlueprintType)
@@ -86,6 +93,9 @@ struct RATRACE_API FRatRaceMatchHudState
 	FString OutcomeSummary;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FString ModeStatusText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	FText RematchHint;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
@@ -128,7 +138,16 @@ public:
 	void FinishCurrentRound();
 
 	void EliminatePlayerForRound(AController* Controller);
-	bool IsPlayerEliminated(AController* Controller) const;
+	bool IsPlayerEliminated(const AController* Controller) const;
+
+	/** Mode-specific primary interact action (E / RT). Return true to consume the press and skip tail grab. */
+	virtual bool HandleInteractActionStarted(ARatRacePlayerController* Controller) { return false; }
+
+	/** Whether this controller may currently initiate a tail grab. */
+	virtual bool CanPlayerUseTailGrab(const AController* Controller) const { return !IsPlayerEliminated(Controller); }
+
+	/** Whether this controller may currently move or jump (false when eliminated or stunned). */
+	virtual bool CanPlayerMoveOrJump(const AController* Controller) const { return !IsPlayerEliminated(Controller); }
 
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Match")
 	bool StartNextMatch();
@@ -275,6 +294,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Debug")
 	bool bShowGamepadAssignment = false;
 
+	/** Minimal specialization hooks for derived mini-game modes. */
+	virtual void ConfigureArenaBuilder(ARatRaceArenaBuilder* Builder) const {}
+	virtual bool BeginRoundGameplay();
+	virtual void EndRoundGameplay();
+	virtual void OnBeforeAwardRoundPoints() {}
+	virtual void OnMatchReset() {}
+	virtual void ResetPlayersForRound();
+	virtual FTransform GetSpawnTransform(int32 PlayerIndex) const;
+	virtual FString BuildRoundResultsSummary() const;
+	virtual void PopulateModeHudState(FRatRaceMatchHudState& State) const {}
+
+	int32 GetPlayerIndex(const AController* Controller) const;
+	void MarkPlayerEliminatedWithoutEndingRound(AController* Controller);
+
 private:
 	/** Maps the N-th connected gamepad to the N-th local player's platform user. */
 	void AssignGamepadsToPlayers();
@@ -282,14 +315,11 @@ private:
 
 	ARatRaceArenaBuilder* EnsureArena();
 	int32 ResolveTargetPlayerCount() const;
-	int32 GetPlayerIndex(const AController* Controller) const;
-	FTransform GetSpawnTransform(int32 PlayerIndex) const;
 	void StartMatch();
 	void StartRoundCountdown();
 	void StartRound();
 	void ContinueAfterRoundResults();
 	void SetPlayersCanMove(bool bCanMove);
-	void ResetPlayersForRound();
 	bool StartCatPawsHazards();
 	void StopCatPawsHazards();
 	void CleanupArenaInputAndSession();

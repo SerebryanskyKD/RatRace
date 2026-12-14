@@ -13,10 +13,13 @@ namespace
 	const FLinearColor OverlayBackgroundColor(0.04f, 0.05f, 0.08f, 0.90f);
 	const FLinearColor CardAliveBackgroundColor(0.08f, 0.09f, 0.13f, 0.86f);
 	const FLinearColor CardEliminatedBackgroundColor(0.08f, 0.05f, 0.06f, 0.60f);
+	const FLinearColor CardPlagueBackgroundColor(0.11f, 0.24f, 0.09f, 0.94f);
 	const FLinearColor CardWinnerBackgroundColor(0.20f, 0.16f, 0.04f, 0.92f);
 	const FLinearColor PrimaryTextColor(0.96f, 0.97f, 0.99f, 1.0f);
 	const FLinearColor MutedTextColor(0.75f, 0.78f, 0.84f, 1.0f);
 	const FLinearColor AliveStatusColor(0.45f, 0.92f, 0.55f, 1.0f);
+	const FLinearColor PlagueStatusColor(0.45f, 1.0f, 0.28f, 1.0f);
+	const FLinearColor StunnedStatusColor(1.0f, 0.80f, 0.22f, 1.0f);
 	const FLinearColor EliminatedStatusColor(0.95f, 0.35f, 0.35f, 1.0f);
 	const FLinearColor WinnerStatusColor(1.0f, 0.84f, 0.25f, 1.0f);
 }
@@ -328,8 +331,19 @@ void SRatRaceMatchHUD::RefreshWidgets()
 
 	if (TopAliveText.IsValid())
 	{
-		TopAliveText->SetText(FText::FromString(
-			FString::Printf(TEXT("Alive: %d / %d"), HudState.AlivePlayerCount, HudState.ActivePlayerCount)));
+		if (!HudState.ModeStatusText.IsEmpty())
+		{
+			TopAliveText->SetText(FText::FromString(HudState.ModeStatusText));
+			TopAliveText->SetColorAndOpacity(HudState.Phase == ERatRaceMatchPhase::Playing
+				? PlagueStatusColor
+				: PrimaryTextColor);
+		}
+		else
+		{
+			TopAliveText->SetText(FText::FromString(
+				FString::Printf(TEXT("Alive: %d / %d"), HudState.AlivePlayerCount, HudState.ActivePlayerCount)));
+			TopAliveText->SetColorAndOpacity(PrimaryTextColor);
+		}
 	}
 
 	if (TopCompactRulesText.IsValid())
@@ -448,7 +462,9 @@ void SRatRaceMatchHUD::RefreshWidgets()
 		{
 			const FLinearColor BgColor = Player.bIsMatchWinner
 				? CardWinnerBackgroundColor
-				: (Player.bIsEliminated ? CardEliminatedBackgroundColor : CardAliveBackgroundColor);
+				: (Player.bIsEliminated
+					? CardEliminatedBackgroundColor
+					: (Player.bIsPlague ? CardPlagueBackgroundColor : CardAliveBackgroundColor));
 			Card.CardBorder->SetBorderBackgroundColor(BgColor);
 		}
 
@@ -483,6 +499,26 @@ void SRatRaceMatchHUD::RefreshWidgets()
 			{
 				Card.StatusText->SetText(FText::FromString(TEXT("OUT")));
 				Card.StatusText->SetColorAndOpacity(EliminatedStatusColor);
+			}
+			else if (Player.bIsPlague && Player.bIsStunned)
+			{
+				Card.StatusText->SetText(FText::FromString(TEXT("PLAGUE (STUNNED)")));
+				Card.StatusText->SetColorAndOpacity(StunnedStatusColor);
+			}
+			else if (Player.bIsPlague)
+			{
+				Card.StatusText->SetText(FText::FromString(TEXT("PLAGUE")));
+				Card.StatusText->SetColorAndOpacity(PlagueStatusColor);
+			}
+			else if (Player.bIsStunned)
+			{
+				Card.StatusText->SetText(FText::FromString(TEXT("STUNNED")));
+				Card.StatusText->SetColorAndOpacity(StunnedStatusColor);
+			}
+			else if (!HudState.ModeStatusText.IsEmpty())
+			{
+				Card.StatusText->SetText(FText::FromString(TEXT("HEALTHY")));
+				Card.StatusText->SetColorAndOpacity(AliveStatusColor);
 			}
 			else
 			{
