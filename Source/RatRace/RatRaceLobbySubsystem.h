@@ -98,6 +98,10 @@ public:
 	UButton* GetLeaveButton(int32 SlotIndex) const;
 	UTextBlock* GetStatusTextBlock() const { return LobbyStatusText.Get(); }
 	UTextBlock* GetSelectedMiniGameTextBlock() const { return SelectedMiniGameText.Get(); }
+	UTextBlock* GetSelectedMiniGameRulesTextBlock() const { return SelectedMiniGameRulesText.Get(); }
+	FText GetMiniGameCardTitle(int32 CardIndex) const;
+	FText GetMiniGameCardRules(int32 CardIndex) const;
+	FString GetMiniGameCardMapPath(int32 CardIndex) const;
 	UBorder* GetLobbyPanelRoot() const { return LobbyPanelRoot.Get(); }
 
 	void HandleButtonAction(ERatRaceLobbyButtonAction Action, int32 Index);
@@ -107,8 +111,10 @@ private:
 	{
 		TWeakObjectPtr<UUserWidget> CardWidget;
 		TWeakObjectPtr<UButton> CardButton;
+		TWeakObjectPtr<UTextBlock> CardTitleText;
 		FString LevelMapPath;
 		FText DisplayTitle;
+		FText RulesSummary;
 	};
 
 	struct FLobbySlotWidgets
@@ -148,6 +154,7 @@ private:
 	TWeakObjectPtr<UBorder> LobbyPanelRoot;
 	TWeakObjectPtr<UTextBlock> LobbyHeaderText;
 	TWeakObjectPtr<UTextBlock> SelectedMiniGameText;
+	TWeakObjectPtr<UTextBlock> SelectedMiniGameRulesText;
 	TWeakObjectPtr<UTextBlock> LobbyStatusText;
 	TWeakObjectPtr<UButton> JoinPlayerButton;
 	TWeakObjectPtr<UTextBlock> JoinPlayerButtonLabel;

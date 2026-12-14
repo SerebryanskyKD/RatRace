@@ -272,7 +272,8 @@ void ARatRaceGameMode::StartMatch()
 	}
 
 	ClearPauseState();
-	StopCatPawsHazards();
+	OnMatchReset();
+	EndRoundGameplay();
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
 
@@ -319,7 +320,7 @@ void ARatRaceGameMode::StartRound()
 
 	MatchPhase = ERatRaceMatchPhase::Playing;
 	SetPlayersCanMove(true);
-	if (!StartCatPawsHazards())
+	if (!BeginRoundGameplay())
 	{
 		FinishCurrentRound();
 		return;
@@ -341,7 +342,8 @@ void ARatRaceGameMode::FinishCurrentRound()
 	}
 
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
-	StopCatPawsHazards();
+	EndRoundGameplay();
+	OnBeforeAwardRoundPoints();
 	AwardRoundPoints();
 	MatchPhase = ERatRaceMatchPhase::RoundResults;
 	SetPlayersCanMove(false);
@@ -591,9 +593,9 @@ void ARatRaceGameMode::PrepareForMainMenuReturn()
 	CleanupArenaControllersAndHud();
 }
 
-void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
+void ARatRaceGameMode::MarkPlayerEliminatedWithoutEndingRound(AController* Controller)
 {
-	if (MatchPhase != ERatRaceMatchPhase::Playing || !Controller || IsPlayerEliminated(Controller))
+	if (!Controller || IsPlayerEliminated(Controller))
 	{
 		return;
 	}
@@ -624,6 +626,21 @@ void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
 			Movement->DisableMovement();
 		}
 	}
+}
+
+void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
+{
+	if (MatchPhase != ERatRaceMatchPhase::Playing || !Controller || IsPlayerEliminated(Controller))
+	{
+		return;
+	}
+
+	if (!Controller->GetPawn())
+	{
+		return;
+	}
+
+	MarkPlayerEliminatedWithoutEndingRound(Controller);
 
 	if (GetAlivePlayerCount() <= 1)
 	{
@@ -631,9 +648,9 @@ void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
 	}
 }
 
-bool ARatRaceGameMode::IsPlayerEliminated(AController* Controller) const
+bool ARatRaceGameMode::IsPlayerEliminated(const AController* Controller) const
 {
-	return Controller && EliminatedPlayers.Contains(TWeakObjectPtr<AController>(Controller));
+	return Controller && EliminatedPlayers.Contains(TWeakObjectPtr<AController>(const_cast<AController*>(Controller)));
 }
 
 int32 ARatRaceGameMode::GetAlivePlayerCount() const
@@ -713,9 +730,7 @@ FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
 	TArray<int32> MatchWinners;
 	if (MatchPhase == ERatRaceMatchPhase::RoundResults)
 	{
-		State.OutcomeSummary = State.AlivePlayerCount > 0
-			? FString::Printf(TEXT("%d %s survived (+1 pt)"), State.AlivePlayerCount, State.AlivePlayerCount == 1 ? TEXT("rat") : TEXT("rats"))
-			: TEXT("No survivors");
+		State.OutcomeSummary = BuildRoundResultsSummary();
 	}
 	else if (MatchPhase == ERatRaceMatchPhase::MatchResults)
 	{
@@ -738,7 +753,26 @@ FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
 		State.Players.Add(MoveTemp(PlayerInfo));
 	}
 
+	PopulateModeHudState(State);
 	return State;
+}
+
+FString ARatRaceGameMode::BuildRoundResultsSummary() const
+{
+	const int32 AliveCount = GetAlivePlayerCount();
+	return AliveCount > 0
+		? FString::Printf(TEXT("%d %s survived (+1 pt)"), AliveCount, AliveCount == 1 ? TEXT("rat") : TEXT("rats"))
+		: TEXT("No survivors");
+}
+
+bool ARatRaceGameMode::BeginRoundGameplay()
+{
+	return StartCatPawsHazards();
+}
+
+void ARatRaceGameMode::EndRoundGameplay()
+{
+	StopCatPawsHazards();
 }
 
 void ARatRaceGameMode::AwardRoundPoints()
@@ -870,7 +904,8 @@ void ARatRaceGameMode::StopCatPawsHazards()
 void ARatRaceGameMode::CleanupArenaInputAndSession()
 {
 	ClearPauseState();
-	StopCatPawsHazards();
+	OnMatchReset();
+	EndRoundGameplay();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(PhaseTimerHandle);
@@ -990,6 +1025,7 @@ ARatRaceArenaBuilder* ARatRaceGameMode::EnsureArena()
 
 	if (Arena)
 	{
+		ConfigureArenaBuilder(Arena);
 		Arena->BuildArena();
 	}
 	return Arena;

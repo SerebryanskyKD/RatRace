@@ -35,7 +35,7 @@ bool URatRaceTailComponent::TryGrab()
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	UWorld* World = GetWorld();
 	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
-	if (!OwnerPawn || !World || (GameMode && GameMode->IsPlayerEliminated(OwnerPawn->GetController())))
+	if (!OwnerPawn || !World || (GameMode && !GameMode->CanPlayerUseTailGrab(OwnerPawn->GetController())))
 	{
 		return false;
 	}

@@ -57,6 +57,10 @@ public:
 
 	bool HasPauseMappings() const;
 
+	/** Triggers the primary interact action (E / RT): mode-specific action (e.g. Plague bite) or tail grab. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	bool RequestInteractAction();
+
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
@@ -77,6 +81,7 @@ private:
 	void HandleMove(const FInputActionValue& Value);
 	void HandleJumpStarted();
 	void HandleJumpCompleted();
+	void HandleGrabStarted();
 	void HandleGrabTriggered();
 	void HandleGrabCompleted();
 	void HandleReturnToMenuStarted();
@@ -102,4 +107,5 @@ private:
 
 	TWeakObjectPtr<ULocalPlayer> RegisteredLocalPlayer;
 	TWeakObjectPtr<ARatRaceCharacter> ControlledRat;
+	bool bConsumeCurrentInteractHold = false;
 };

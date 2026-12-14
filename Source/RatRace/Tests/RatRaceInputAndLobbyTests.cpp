@@ -523,8 +523,14 @@ bool FRatRaceMainMenuLobbyIntegrationTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Join button constructed"), LobbySubsystem->GetJoinButton());
 	TestNotNull(TEXT("Start Match button constructed"), LobbySubsystem->GetStartMatchButton());
 
-	// Clicking an unimplemented card (Card 2) must be rejected without losing Cat Paws selection.
-	TestFalse(TEXT("Selecting unimplemented card 2 fails cleanly"), LobbySubsystem->SelectMiniGameCard(1));
+	// Card 2 (Plague Rat) is now playable, while Card 3 remains unimplemented and must be rejected cleanly.
+	TestTrue(TEXT("Selecting Plague Rat card 2 succeeds"), LobbySubsystem->SelectMiniGameCard(1));
+	TestEqual(TEXT("GameInstance selected map switches to L_PlagueRat"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_PlagueRat")));
+	TestTrue(TEXT("Switching back to Cat Paws card 1 succeeds"), LobbySubsystem->SelectMiniGameCard(0));
+	TestEqual(TEXT("GameInstance selected map switches back to L_RatRace"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_RatRace")));
+	TestFalse(TEXT("Selecting unimplemented card 3 fails cleanly"), LobbySubsystem->SelectMiniGameCard(2));
 	TestEqual(TEXT("Cat Paws remains selected after clicking unimplemented card"),
 		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_RatRace")));
 
