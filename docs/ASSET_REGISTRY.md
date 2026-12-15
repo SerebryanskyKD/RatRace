@@ -6,8 +6,9 @@
 
 | Файл | Статус инвентаризации |
 |---|---|
-| `Content/UI/Maps/L_MainMenu.umap` | Карта меню; акторы и настройки камеры не просмотрены в редакторе. |
-| `Content/coop/maps/L_RatRace.umap` | Игровая карта; состав акторов и текущее визуальное состояние неизвестны. |
+| `Content/UI/Maps/L_MainMenu.umap` | Карта меню; `GameModeBase`, `BP_MainMenuBootstrap`, фоновое видео `RatRaceMenuBackground.mp4` и локальное лобби подтверждены. |
+| `Content/coop/maps/L_RatRace.umap` | Игровая карта мини-игры «Кошачьи лапы» (`ARatRaceGameMode`, процедурная арена `ARatRaceArenaBuilder`). |
+| `Content/coop/maps/L_PlagueRat.umap` | Игровая карта мини-игры «Чумная крыса» (`ARatRacePlagueMode`, процедурная арена с отдельной палитрой и случайными точками спавна). |
 | `Content/coop/maps/L_CoopTest.umap` | Тестовая карта; состав акторов не просмотрен. |
 | `Content/coop/maps/MainMap.umap` | Дополнительная карта; назначение не подтверждено. |
 
