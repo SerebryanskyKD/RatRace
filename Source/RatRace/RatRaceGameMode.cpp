@@ -288,6 +288,18 @@ void ARatRaceGameMode::StartMatch()
 	ActivePlayerCount = ResolveTargetPlayerCount();
 	PlayerScores.Init(0, ActivePlayerCount);
 	CurrentRound = 1;
+
+	// Random Match: this arena is one round of a longer match, so continue from the shared state.
+	if (const UCoopGameInstance* RotationGameInstance = GetActiveRotationGameInstance())
+	{
+		const FRatRaceRotationMatchState& Rotation = RotationGameInstance->GetRandomMatchState();
+		for (int32 PlayerIndex = 0; PlayerIndex < FMath::Min(ActivePlayerCount, Rotation.Scores.Num()); ++PlayerIndex)
+		{
+			PlayerScores[PlayerIndex] = Rotation.Scores[PlayerIndex];
+		}
+		CurrentRound = Rotation.CurrentRound;
+	}
+
 	StartRoundCountdown();
 }
 
@@ -345,6 +357,11 @@ void ARatRaceGameMode::FinishCurrentRound()
 	EndRoundGameplay();
 	OnBeforeAwardRoundPoints();
 	AwardRoundPoints();
+	if (UCoopGameInstance* RotationGameInstance = GetActiveRotationGameInstance())
+	{
+		// Guarded by the Playing phase above and by the commit itself, so points are recorded once per round.
+		RotationGameInstance->CommitRandomMatchRoundScores(CurrentRound, PlayerScores);
+	}
 	MatchPhase = ERatRaceMatchPhase::RoundResults;
 	SetPlayersCanMove(false);
 
@@ -369,6 +386,26 @@ void ARatRaceGameMode::ContinueAfterRoundResults()
 		return;
 	}
 
+	if (UCoopGameInstance* RotationGameInstance = GetActiveRotationGameInstance())
+	{
+		if (CurrentRound < RotationGameInstance->GetRandomMatchState().TotalRounds)
+		{
+			if (TravelToRotationMap(*RotationGameInstance, /*bRestart=*/false))
+			{
+				return;
+			}
+			UE_LOG(LogTemp, Warning, TEXT("RatRace: could not travel to the next Random Match arena; showing match results."));
+		}
+		else
+		{
+			RotationGameInstance->FinishRandomMatchState();
+		}
+
+		MatchPhase = ERatRaceMatchPhase::MatchResults;
+		SetPlayersCanMove(false);
+		return;
+	}
+
 	if (CurrentRound < FMath::Max(1, NumRounds))
 	{
 		++CurrentRound;
@@ -385,6 +422,11 @@ bool ARatRaceGameMode::StartNextMatch()
 	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu || bMatchPaused)
 	{
 		return false;
+	}
+
+	if (UCoopGameInstance* RotationGameInstance = GetActiveRotationGameInstance())
+	{
+		return TravelToRotationMap(*RotationGameInstance, /*bRestart=*/true);
 	}
 
 	StartMatch();
@@ -722,6 +764,10 @@ FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
 	State.RoundTitle = RoundTitle;
 	State.RoundRules = RoundRulesText;
 	State.ControlsHint = ControlsHintText;
+	if (GetActiveRotationGameInstance())
+	{
+		State.MatchModeLabel = TEXT("Random Match");
+	}
 	State.bShowRulesOverlay = MatchPhase == ERatRaceMatchPhase::Countdown;
 	State.bShowRoundResultsOverlay = MatchPhase == ERatRaceMatchPhase::RoundResults;
 	State.bShowMatchResultsOverlay = MatchPhase == ERatRaceMatchPhase::MatchResults;
@@ -731,6 +777,10 @@ FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
 	if (MatchPhase == ERatRaceMatchPhase::RoundResults)
 	{
 		State.OutcomeSummary = BuildRoundResultsSummary();
+		if (!State.MatchModeLabel.IsEmpty())
+		{
+			State.OutcomeSummary += TEXT("\n") + BuildScoreTotalsLine();
+		}
 	}
 	else if (MatchPhase == ERatRaceMatchPhase::MatchResults)
 	{
@@ -1074,4 +1124,63 @@ FTransform ARatRaceGameMode::GetSpawnTransform(int32 PlayerIndex) const
 	const FVector ToCenter = FVector(-Location.X, -Location.Y, 0.f);
 	const FRotator Rotation = ToCenter.IsNearlyZero() ? FRotator::ZeroRotator : ToCenter.Rotation();
 	return FTransform(Rotation, Location);
+}
+
+int32 ARatRaceGameMode::GetTotalRounds() const
+{
+	if (const UCoopGameInstance* RotationGameInstance = GetActiveRotationGameInstance())
+	{
+		return FMath::Max(1, RotationGameInstance->GetRandomMatchState().TotalRounds);
+	}
+
+	return FMath::Max(1, NumRounds);
+}
+
+FName ARatRaceGameMode::GetMiniGameId() const
+{
+	return RatRaceMiniGames::CatPawsId();
+}
+
+UCoopGameInstance* ARatRaceGameMode::GetActiveRotationGameInstance() const
+{
+	UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance());
+	if (!CoopGameInstance || !CoopGameInstance->IsRandomMatchActive())
+	{
+		return nullptr;
+	}
+
+	const FRatRaceRotationMatchState& Rotation = CoopGameInstance->GetRandomMatchState();
+	return Rotation.CurrentGameId == GetMiniGameId() ? CoopGameInstance : nullptr;
+}
+
+bool ARatRaceGameMode::TravelToRotationMap(UCoopGameInstance& GameInstance, bool bRestart)
+{
+	if (bReturningToMainMenu)
+	{
+		return false;
+	}
+
+	const bool bTraveled = bRestart
+		? GameInstance.RestartRandomMatch(this)
+		: GameInstance.AdvanceRandomMatchRound(this, CurrentRound);
+	if (!bTraveled)
+	{
+		return false;
+	}
+
+	bReturningToMainMenu = true;
+	CleanupArenaInputAndSession();
+	CleanupArenaControllersAndHud();
+	return true;
+}
+
+FString ARatRaceGameMode::BuildScoreTotalsLine() const
+{
+	TArray<FString> Parts;
+	Parts.Reserve(ActivePlayerCount);
+	for (int32 PlayerIndex = 0; PlayerIndex < ActivePlayerCount; ++PlayerIndex)
+	{
+		Parts.Add(FString::Printf(TEXT("P%d: %d"), PlayerIndex + 1, GetPlayerScore(PlayerIndex)));
+	}
+	return TEXT("Scores: ") + FString::Join(Parts, TEXT("  |  "));
 }

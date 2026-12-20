@@ -30,6 +30,19 @@
 | `RatRace.Plague.RosterSizesTwoThreeFourAndMenuSelection` | Выбор обеих мини-игр («Кошачьи лапы» и «Чумная крыса») с отображением названий и правил в лобби, запуск и подсчёт очков для 2, 3 и 4 игроков |
 | `RatRace.Plague.PauseMenuAndCrossModeIsolation` | Полный сквозной сценарий: «Кошачьи лапы» (2 игрока) → меню → «Чумная крыса» (3 игрока) → пауза с заморозкой таймеров раунда/оглушения/перезарядки → продолжение → выход через паузу → «Кошачьи лапы» (4 игрока) без утечек состояния заражения |
 | `RatRace.Plague.PackagingAndIoStoreConfig` | Наличие `/Game/coop/maps/L_PlagueRat` в `MapsToCook` (`DefaultGame.ini`) и валидация пути карты для редактора и IoStore |
+| `RatRace.Rotation.ShuffleBagAndPoolFiltering` | Пустой/одиночный/2- и 3-игровой пулы `FRatRaceShuffleBag` без повторов на стыке циклов, детерминизм по seed и фильтрация `BuildRotationPool` |
+| `RatRace.Rotation.GameInstanceStateAndGuards` | Переходы состояния Random Match в `UCoopGameInstance`, однократная фиксация очков за раунд, откат при отказе перехода и сброс при возврате в меню |
+| `RatRace.Rotation.LobbySelectionAndStartGating` | Кнопка `Random Match (M)` и клавиша `M` в `URatRaceLobbySubsystem`, отображение режима/правил, блокировка старта до готовности 2+ игроков и переключение обратно на карточки мини-игр |
+| `RatRace.Rotation.EndToEndMultiRoundCrossModeAndRematch` | Сквозной 3-раундовый Random Match между `ARatRaceGameMode` и `ARatRacePlagueMode` с переносом счёта, отсутствием повторов подряд, `MatchModeLabel` в HUD, итогом матча и повторным матчем |
+| `RatRace.Rotation.PauseExitClearsRotationAndAllowsSingleMode` | Выход через меню паузы во время Random Match сбрасывает ротацию и лобби; последующий одиночный матч `Cat Paws` запускается без утечки состояния Random Match |
+
+## Результаты Windows v5 (#21)
+
+- Сохранённый отчёт UE Automation содержит 45/45 пройденных тестов `RatRace` (19 без предупреждений, 26 с предупреждениями, 0 провалов). Сохранены 40 прежних тестов и добавлены 5 тестов `RatRace.Rotation.*`.
+- Журналы дымовой проверки подтверждают запуск `L_MainMenu`, `L_RatRace` и `L_PlagueRat` и штатный выход упакованной сборки. Отчёты находятся в `RatRaceTools\Reports\Issue21-Automation-20261221-002004` и `RatRaceTools\Reports\Issue21-Smoke-v5`.
+- Владелец подтвердил 28/28 ручных проверок без провалов (меню и лобби 5/5, ротация 10/10, изоляция 3/3, завершение и повторный запуск 10/10). Физические геймпады остаются непроверенными (#5 и #20).
+
+## Запуск тестов
 
 После сборки `RatRaceEditor Win64 Development` выберите ветку `RatRace` в окне Test Automation редактора или запустите `UnrealEditor-Cmd.exe` из PowerShell. Укажите внешний каталог для отчёта и журнала.
 

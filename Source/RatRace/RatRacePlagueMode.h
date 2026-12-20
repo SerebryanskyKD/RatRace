@@ -19,6 +19,7 @@ public:
 	ARatRacePlagueMode();
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual FName GetMiniGameId() const override;
 
 	/** Attempts to bite the closest valid healthy rat within BiteRadius and transfer the plague. */
 	UFUNCTION(BlueprintCallable, Category = "Plague Rat")

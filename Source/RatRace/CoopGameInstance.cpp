@@ -365,6 +365,8 @@ void UCoopGameInstance::ResetLobbyForMainMenu()
     bHasConfirmedLobbyRoster = false;
     SelectedLevelMapPath.Reset();
     SelectedMiniGameTitle = FText::GetEmpty();
+    bRandomMatchModeSelected = false;
+    ClearRandomMatchState();
     AssignGamepadsToLocalPlayers(false);
     NotifyLobbyStateChanged();
 }
@@ -425,6 +427,7 @@ bool UCoopGameInstance::SetSelectedMiniGame(const FString& InLevelMapPath, const
     SelectedMiniGameTitle = InMiniGameTitle.IsEmpty()
         ? FText::FromString(FPackageName::GetShortName(TrimmedPath))
         : InMiniGameTitle;
+    bRandomMatchModeSelected = false;
     NotifyLobbyStateChanged();
     return true;
 }
@@ -443,14 +446,24 @@ bool UCoopGameInstance::HasValidSelectedMiniGame() const
 
 bool UCoopGameInstance::CanLaunchSelectedMiniGame() const
 {
+    if (bRandomMatchModeSelected)
+    {
+        return CanLaunchRandomMatch();
+    }
+
     return CanStartMatch() && HasValidSelectedMiniGame();
 }
 
 FText UCoopGameInstance::GetLobbyStartBlockedReason() const
 {
-    if (!HasValidSelectedMiniGame())
+    if (!bRandomMatchModeSelected && !HasValidSelectedMiniGame())
     {
         return FText::FromString(TEXT("Select an available mini-game (Cat Paws or Plague Rat)"));
+    }
+
+    if (bRandomMatchModeSelected && GetRandomMatchPool(GetJoinedPlayerCount()).IsEmpty())
+    {
+        return FText::FromString(TEXT("No mini-game is available for this many players"));
     }
 
     const int32 JoinedCount = GetJoinedPlayerCount();
@@ -483,13 +496,196 @@ bool UCoopGameInstance::LaunchSelectedMiniGame(UObject* WorldContextObject)
         return false;
     }
 
+    if (bRandomMatchModeSelected)
+    {
+        return StartRandomMatch(WorldContextObject);
+    }
+
     if (!ConfirmLobbyRoster())
     {
         return false;
     }
 
+    ClearRandomMatchState();
     AssignGamepadsToLocalPlayers(false);
     UGameplayStatics::OpenLevel(WorldContextObject, FName(*SelectedLevelMapPath), true);
+    return true;
+}
+
+void UCoopGameInstance::SetRandomMatchMode(bool bEnabled)
+{
+    if (bRandomMatchModeSelected == bEnabled)
+    {
+        return;
+    }
+
+    bRandomMatchModeSelected = bEnabled;
+    NotifyLobbyStateChanged();
+}
+
+TArray<FName> UCoopGameInstance::GetRandomMatchPool(int32 PlayerCount) const
+{
+    return RatRaceMiniGames::BuildRotationPool(
+        RatRaceMiniGames::GetCatalog(),
+        PlayerCount,
+        [](const FString& MapPath) { return IsValidMiniGameMapPath(MapPath); });
+}
+
+bool UCoopGameInstance::CanLaunchRandomMatch() const
+{
+    return CanStartMatch() && !GetRandomMatchPool(GetJoinedPlayerCount()).IsEmpty();
+}
+
+bool UCoopGameInstance::BeginRandomMatchState(int32 Seed)
+{
+    if (!HasConfirmedLobbyRoster())
+    {
+        return false;
+    }
+
+    const int32 PlayerCount = ConfirmedPlayerCount;
+    const TArray<FName> Pool = GetRandomMatchPool(PlayerCount);
+    if (Pool.IsEmpty())
+    {
+        return false;
+    }
+
+    if (Seed == 0)
+    {
+        Seed = static_cast<int32>((FDateTime::UtcNow().GetTicks() ^ FPlatformTime::Cycles64()) & 0x7fffffff);
+        if (Seed == 0)
+        {
+            Seed = 1;
+        }
+    }
+
+    RandomMatch = FRatRaceRotationMatchState();
+    RandomMatch.bActive = true;
+    RandomMatch.Seed = Seed;
+    RandomMatch.PlayerCount = PlayerCount;
+    RandomMatch.TotalRounds = FMath::Max(1, RandomMatchRounds);
+    RandomMatch.CurrentRound = 1;
+    RandomMatch.Scores.Init(0, PlayerCount);
+    RandomMatch.Bag.Seed(Seed);
+    RandomMatch.CurrentGameId = RandomMatch.Bag.Next(Pool);
+    RandomMatch.PlayedGameIds.Add(RandomMatch.CurrentGameId);
+    return true;
+}
+
+bool UCoopGameInstance::AdvanceRandomMatchState(int32 FromRound)
+{
+    if (!RandomMatch.bActive || RandomMatch.bFinished || !RandomMatch.bRoundScoresCommitted
+        || FromRound != RandomMatch.CurrentRound || RandomMatch.CurrentRound >= RandomMatch.TotalRounds)
+    {
+        return false;
+    }
+
+    const TArray<FName> Pool = GetRandomMatchPool(RandomMatch.PlayerCount);
+    const FName NextGame = RandomMatch.Bag.Next(Pool);
+    if (NextGame.IsNone())
+    {
+        return false;
+    }
+
+    ++RandomMatch.CurrentRound;
+    RandomMatch.bRoundScoresCommitted = false;
+    RandomMatch.PreviousGameId = RandomMatch.CurrentGameId;
+    RandomMatch.CurrentGameId = NextGame;
+    RandomMatch.PlayedGameIds.Add(NextGame);
+    return true;
+}
+
+bool UCoopGameInstance::CommitRandomMatchRoundScores(int32 Round, const TArray<int32>& TotalScores)
+{
+    if (!RandomMatch.bActive || RandomMatch.bFinished || RandomMatch.bRoundScoresCommitted || Round != RandomMatch.CurrentRound)
+    {
+        return false;
+    }
+
+    RandomMatch.Scores = TotalScores;
+    RandomMatch.Scores.SetNumZeroed(RandomMatch.PlayerCount);
+    RandomMatch.bRoundScoresCommitted = true;
+    return true;
+}
+
+void UCoopGameInstance::FinishRandomMatchState()
+{
+    if (RandomMatch.bActive && RandomMatch.bRoundScoresCommitted && RandomMatch.CurrentRound >= RandomMatch.TotalRounds)
+    {
+        RandomMatch.bFinished = true;
+    }
+}
+
+void UCoopGameInstance::ClearRandomMatchState()
+{
+    RandomMatch = FRatRaceRotationMatchState();
+}
+
+bool UCoopGameInstance::TravelToCurrentRandomMatchGame(UObject* WorldContextObject)
+{
+    const FRatRaceMiniGameDef* Def = RatRaceMiniGames::FindById(RatRaceMiniGames::GetCatalog(), RandomMatch.CurrentGameId);
+    if (!WorldContextObject || !Def)
+    {
+        return false;
+    }
+
+    AssignGamepadsToLocalPlayers(false);
+    if (MapTravelHandler)
+    {
+        return MapTravelHandler(WorldContextObject, Def->MapPath);
+    }
+
+    UGameplayStatics::OpenLevel(WorldContextObject, FName(*Def->MapPath), true);
+    return true;
+}
+
+bool UCoopGameInstance::StartRandomMatch(UObject* WorldContextObject, int32 Seed)
+{
+    if (!WorldContextObject || !CanLaunchRandomMatch() || !ConfirmLobbyRoster())
+    {
+        return false;
+    }
+
+    if (!BeginRandomMatchState(Seed) || !TravelToCurrentRandomMatchGame(WorldContextObject))
+    {
+        ClearRandomMatchState();
+        return false;
+    }
+
+    return true;
+}
+
+bool UCoopGameInstance::AdvanceRandomMatchRound(UObject* WorldContextObject, int32 FromRound)
+{
+    const FRatRaceRotationMatchState Backup = RandomMatch;
+    if (!WorldContextObject || !AdvanceRandomMatchState(FromRound))
+    {
+        return false;
+    }
+
+    if (!TravelToCurrentRandomMatchGame(WorldContextObject))
+    {
+        RandomMatch = Backup;
+        return false;
+    }
+
+    return true;
+}
+
+bool UCoopGameInstance::RestartRandomMatch(UObject* WorldContextObject)
+{
+    const FRatRaceRotationMatchState Backup = RandomMatch;
+    if (!WorldContextObject || !RandomMatch.bActive || !BeginRandomMatchState(0))
+    {
+        return false;
+    }
+
+    if (!TravelToCurrentRandomMatchGame(WorldContextObject))
+    {
+        RandomMatch = Backup;
+        return false;
+    }
+
     return true;
 }
 

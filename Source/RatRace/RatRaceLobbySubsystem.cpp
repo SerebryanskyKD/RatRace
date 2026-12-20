@@ -24,6 +24,7 @@
 #include "InputCoreTypes.h"
 #include "Misc/PackageName.h"
 #include "RatRaceGameMode.h"
+#include "RatRaceRotation.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -58,17 +59,10 @@ namespace RatRaceLobbyUI
 
 	bool ResolveKnownMiniGameInfo(const FString& LevelMapPath, FText& OutTitle, FText& OutRules)
 	{
-		if (LevelMapPath.EndsWith(TEXT("L_RatRace"), ESearchCase::IgnoreCase))
+		if (const FRatRaceMiniGameDef* Def = RatRaceMiniGames::FindByMapPath(RatRaceMiniGames::GetCatalog(), LevelMapPath))
 		{
-			OutTitle = FText::FromString(TEXT("Cat Paws"));
-			OutRules = FText::FromString(TEXT("Rules: Dodge the cat paws and survive until the timer ends. Surviving rats earn 1 point."));
-			return true;
-		}
-
-		if (LevelMapPath.EndsWith(TEXT("L_PlagueRat"), ESearchCase::IgnoreCase))
-		{
-			OutTitle = FText::FromString(TEXT("Plague Rat"));
-			OutRules = FText::FromString(TEXT("Rules: One rat starts plagued. Bite another rat (E / RT) to pass it on. Whoever is plagued at 0s loses; healthy rats earn 1 point."));
+			OutTitle = Def->Title;
+			OutRules = Def->LobbyRules;
 			return true;
 		}
 
@@ -225,6 +219,8 @@ void URatRaceLobbySubsystem::DetachFromMainMenu()
 	JoinPlayerButtonLabel.Reset();
 	StartMatchButton.Reset();
 	StartMatchButtonLabel.Reset();
+	RandomMatchButton.Reset();
+	RandomMatchButtonLabel.Reset();
 	TransientNoticeText = FText::GetEmpty();
 	SelectedCardIndex = INDEX_NONE;
 	LastObservedPageIndex = INDEX_NONE;
@@ -481,6 +477,8 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 		JoinPlayerButtonLabel = Cast<UTextBlock>(Tree->FindWidget(TEXT("Label_LobbyJoinPlayer")));
 		StartMatchButton = Cast<UButton>(Tree->FindWidget(TEXT("Btn_LobbyStartMatch")));
 		StartMatchButtonLabel = Cast<UTextBlock>(Tree->FindWidget(TEXT("Label_LobbyStartMatch")));
+		RandomMatchButton = Cast<UButton>(Tree->FindWidget(TEXT("Btn_LobbyRandomMatch")));
+		RandomMatchButtonLabel = Cast<UTextBlock>(Tree->FindWidget(TEXT("Label_LobbyRandomMatch")));
 
 		if (UButton* JoinBtn = JoinPlayerButton.Get())
 		{
@@ -494,6 +492,13 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 			StartBtn->OnClicked.Clear();
 			URatRaceLobbyActionRelay* StartRelay = CreateRelay(ERatRaceLobbyButtonAction::StartMatch, INDEX_NONE);
 			StartBtn->OnClicked.AddDynamic(StartRelay, &URatRaceLobbyActionRelay::HandleClicked);
+		}
+
+		if (UButton* RandomBtn = RandomMatchButton.Get())
+		{
+			RandomBtn->OnClicked.Clear();
+			URatRaceLobbyActionRelay* RandomRelay = CreateRelay(ERatRaceLobbyButtonAction::SelectRandomMatch, INDEX_NONE);
+			RandomBtn->OnClicked.AddDynamic(RandomRelay, &URatRaceLobbyActionRelay::HandleClicked);
 		}
 
 		LobbySlots.Reset();
@@ -631,6 +636,29 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 		HSlot->SetVerticalAlignment(VAlign_Center);
 	}
 	LobbyHeaderText = HeaderText;
+
+	UButton* RandomBtn = Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_LobbyRandomMatch"));
+	if (bHasAuthoredButtonStyle)
+	{
+		RandomBtn->SetStyle(AuthoredButtonStyle);
+	}
+	RandomBtn->SetBackgroundColor(RatRaceLobbyUI::ActionButtonTint);
+	URatRaceLobbyActionRelay* RandomRelay = CreateRelay(ERatRaceLobbyButtonAction::SelectRandomMatch, INDEX_NONE);
+	RandomBtn->OnClicked.AddDynamic(RandomRelay, &URatRaceLobbyActionRelay::HandleClicked);
+
+	UTextBlock* RandomLabel = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label_LobbyRandomMatch"));
+	RandomLabel->SetFont(ButtonFont);
+	RandomLabel->SetColorAndOpacity(FSlateColor(RatRaceLobbyUI::PrimaryTextColor));
+	RandomLabel->SetText(FText::FromString(TEXT("Random Match (M)")));
+	RandomBtn->SetContent(RandomLabel);
+	if (UHorizontalBoxSlot* RandomSlot = HeaderRow->AddChildToHorizontalBox(RandomBtn))
+	{
+		RandomSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		RandomSlot->SetVerticalAlignment(VAlign_Center);
+		RandomSlot->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+	}
+	RandomMatchButton = RandomBtn;
+	RandomMatchButtonLabel = RandomLabel;
 
 	UTextBlock* SelectedText = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Text_SelectedMiniGame"));
 	SelectedText->SetFont(TitleFont);
@@ -862,7 +890,7 @@ void URatRaceLobbySubsystem::BuildLobbyPanel()
 	ControlsHintBlock->SetColorAndOpacity(FSlateColor(RatRaceLobbyUI::MutedTextColor));
 	ControlsHintBlock->SetJustification(ETextJustify::Center);
 	ControlsHintBlock->SetText(FText::FromString(
-		TEXT("Keyboard: [J] Join | [1-4] Ready | [Backspace] Leave | [Esc] Back   |   Gamepad: [A] Join [Y] Ready [B] Cancel/Leave [Start] Play")));
+		TEXT("Keyboard: [J] Join | [1-4] Ready | [M] Random Match | [Backspace] Leave | [Esc] Back   |   Gamepad: [A] Join [Y] Ready [B] Cancel/Leave [Start] Play")));
 	if (UVerticalBoxSlot* HintSlot = StatusVBox->AddChildToVerticalBox(ControlsHintBlock))
 	{
 		HintSlot->SetPadding(FMargin(0.f, 2.f, 0.f, 0.f));
@@ -906,9 +934,17 @@ void URatRaceLobbySubsystem::RefreshLobbyUI()
 			MaxPlayers)));
 	}
 
+	const bool bRandomMatchSelected = CoopGI && CoopGI->IsRandomMatchModeSelected();
+
 	if (UTextBlock* SelectedText = SelectedMiniGameText.Get())
 	{
-		if (CoopGI && CoopGI->HasValidSelectedMiniGame())
+		if (bRandomMatchSelected)
+		{
+			SelectedText->SetText(FText::FromString(FString::Printf(
+				TEXT("Mode: Random Match (%d Rounds)"),
+				FMath::Max(1, CoopGI->RandomMatchRounds))));
+		}
+		else if (CoopGI && CoopGI->HasValidSelectedMiniGame())
 		{
 			SelectedText->SetText(FText::FromString(FString::Printf(
 				TEXT("Mini-Game: %s"),
@@ -923,7 +959,11 @@ void URatRaceLobbySubsystem::RefreshLobbyUI()
 	if (UTextBlock* RulesBlock = SelectedMiniGameRulesText.Get())
 	{
 		FText RulesToShow;
-		if (MiniGameCards.IsValidIndex(SelectedCardIndex) && !MiniGameCards[SelectedCardIndex].RulesSummary.IsEmpty())
+		if (bRandomMatchSelected)
+		{
+			RulesToShow = FText::FromString(TEXT("Rules: Each round selects a random mini-game (Cat Paws, Plague Rat) without immediate repeats. Scores carry across all rounds."));
+		}
+		else if (MiniGameCards.IsValidIndex(SelectedCardIndex) && !MiniGameCards[SelectedCardIndex].RulesSummary.IsEmpty())
 		{
 			RulesToShow = MiniGameCards[SelectedCardIndex].RulesSummary;
 		}
@@ -934,6 +974,15 @@ void URatRaceLobbySubsystem::RefreshLobbyUI()
 		}
 		RulesBlock->SetText(RulesToShow);
 		RulesBlock->SetVisibility(RulesToShow.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+
+	if (UButton* RandomBtn = RandomMatchButton.Get())
+	{
+		RandomBtn->SetBackgroundColor(bRandomMatchSelected ? RatRaceLobbyUI::StartEnabledTint : RatRaceLobbyUI::ActionButtonTint);
+	}
+	if (UTextBlock* RandomLabel = RandomMatchButtonLabel.Get())
+	{
+		RandomLabel->SetText(FText::FromString(bRandomMatchSelected ? TEXT("Random Match: ON (M)") : TEXT("Random Match (M)")));
 	}
 
 	for (int32 SlotIndex = 0; SlotIndex < LobbySlots.Num(); ++SlotIndex)
@@ -1035,6 +1084,10 @@ void URatRaceLobbySubsystem::RefreshLobbyUI()
 	{
 		StartBtn->SetIsEnabled(bCanLaunch);
 		StartBtn->SetBackgroundColor(bCanLaunch ? RatRaceLobbyUI::StartEnabledTint : RatRaceLobbyUI::StartDisabledTint);
+	}
+	if (UTextBlock* StartLabel = StartMatchButtonLabel.Get())
+	{
+		StartLabel->SetText(FText::FromString(bRandomMatchSelected ? TEXT("START RANDOM MATCH") : TEXT("START MATCH")));
 	}
 
 	if (UTextBlock* StatusText = LobbyStatusText.Get())
@@ -1169,6 +1222,27 @@ bool URatRaceLobbySubsystem::SelectMiniGameCard(int32 CardIndex)
 	TransientNoticeText = FText::GetEmpty();
 	RefreshLobbyUI();
 	return true;
+}
+
+bool URatRaceLobbySubsystem::SelectRandomMatchMode()
+{
+	UCoopGameInstance* CoopGI = GetCoopGameInstance();
+	if (!CoopGI)
+	{
+		return false;
+	}
+
+	CoopGI->SetRandomMatchMode(true);
+	SelectedCardIndex = INDEX_NONE;
+	TransientNoticeText = FText::GetEmpty();
+	RefreshLobbyUI();
+	return true;
+}
+
+bool URatRaceLobbySubsystem::IsRandomMatchModeSelected() const
+{
+	const UCoopGameInstance* CoopGI = GetCoopGameInstance();
+	return CoopGI && CoopGI->IsRandomMatchModeSelected();
 }
 
 bool URatRaceLobbySubsystem::HandleJoinNextPlayer()
@@ -1307,6 +1381,25 @@ bool URatRaceLobbySubsystem::HandleLobbyKeyInput(const FKey& Key, FInputDeviceId
 		HandleTogglePlayerReady(3);
 		return true;
 	}
+	if (Key == EKeys::M)
+	{
+		if (IsRandomMatchModeSelected())
+		{
+			if (!SelectMiniGameCard(0))
+			{
+				if (UCoopGameInstance* CoopGI = GetCoopGameInstance())
+				{
+					CoopGI->SetRandomMatchMode(false);
+					RefreshLobbyUI();
+				}
+			}
+		}
+		else
+		{
+			SelectRandomMatchMode();
+		}
+		return true;
+	}
 	if (Key == EKeys::Escape)
 	{
 		ReturnToMainPage();
@@ -1413,6 +1506,9 @@ void URatRaceLobbySubsystem::HandleButtonAction(ERatRaceLobbyButtonAction Action
 		break;
 	case ERatRaceLobbyButtonAction::StartMatch:
 		HandleStartMatch();
+		break;
+	case ERatRaceLobbyButtonAction::SelectRandomMatch:
+		SelectRandomMatchMode();
 		break;
 	default:
 		break;

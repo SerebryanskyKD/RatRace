@@ -5,6 +5,7 @@
 #include "RatRaceArenaBuilder.h"
 #include "RatRaceCharacter.h"
 #include "RatRacePlayerController.h"
+#include "RatRaceRotation.h"
 #include "RatRaceTailComponent.h"
 #include "TimerManager.h"
 
@@ -36,6 +37,11 @@ ARatRacePlagueMode::ARatRacePlagueMode()
 		FVector(450.f, -550.f, 0.f),
 		FVector(450.f, 550.f, 0.f),
 	};
+}
+
+FName ARatRacePlagueMode::GetMiniGameId() const
+{
+	return RatRaceMiniGames::PlagueRatId();
 }
 
 void ARatRacePlagueMode::Tick(float DeltaSeconds)
