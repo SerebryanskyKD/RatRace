@@ -4,22 +4,23 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "EngineUtils.h"
+#include "RatRaceGameMode.h"
 
 URatRaceTailComponent::URatRaceTailComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	SetComponentTickEnabled(false);
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+FVector URatRaceTailComponent::GetGrabPointLocation() const
+{
+	const AActor* Owner = GetOwner();
+	return Owner ? Owner->GetActorTransform().TransformPosition(GrabPointOffset) : GetComponentLocation();
 }
 
 void URatRaceTailComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Release();
-
-	if (URatRaceTailComponent* CurrentHolder = Holder.Get())
-	{
-		CurrentHolder->Release();
-	}
-
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -31,19 +32,23 @@ void URatRaceTailComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 bool URatRaceTailComponent::TryGrab()
 {
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	UWorld* World = GetWorld();
+	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
+	if (!OwnerPawn || !World || (GameMode && !GameMode->CanPlayerUseTailGrab(OwnerPawn->GetController())))
+	{
+		return false;
+	}
 	if (HeldTail.IsValid())
 	{
 		return true;
 	}
-
-	APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	UWorld* World = GetWorld();
-	if (!OwnerPawn || !World)
+	if (Holder.IsValid())
 	{
 		return false;
 	}
 
-	const FVector GrabPoint = OwnerPawn->GetActorTransform().TransformPosition(GrabPointOffset);
+	const FVector GrabPoint = GetGrabPointLocation();
 	URatRaceTailComponent* ClosestTail = nullptr;
 	float ClosestDistanceSquared = FMath::Square(GrabReach);
 
@@ -54,9 +59,13 @@ bool URatRaceTailComponent::TryGrab()
 		{
 			continue;
 		}
+		if (GameMode && GameMode->IsPlayerEliminated(Candidate->GetController()))
+		{
+			continue;
+		}
 
 		URatRaceTailComponent* CandidateTail = Candidate->FindComponentByClass<URatRaceTailComponent>();
-		if (!CandidateTail || CandidateTail->Holder.IsValid())
+		if (!CandidateTail || CandidateTail->Holder.IsValid() || CandidateTail->HeldTail.IsValid())
 		{
 			continue;
 		}
@@ -92,6 +101,23 @@ bool URatRaceTailComponent::TryGrab()
 
 void URatRaceTailComponent::Release()
 {
+	if (URatRaceTailComponent* CurrentHolder = Holder.Get())
+	{
+		Holder.Reset();
+		if (CurrentHolder->HeldTail.Get() == this)
+		{
+			CurrentHolder->HeldTail.Reset();
+			CurrentHolder->SetComponentTickEnabled(false);
+			if (ACharacter* HeldCharacter = Cast<ACharacter>(GetOwner()))
+			{
+				if (UCharacterMovementComponent* Movement = HeldCharacter->GetCharacterMovement())
+				{
+					Movement->bOrientRotationToMovement = bOriginalOrientRotationToMovement;
+				}
+			}
+		}
+	}
+
 	if (URatRaceTailComponent* TargetTail = HeldTail.Get())
 	{
 		if (TargetTail->Holder.Get() == this)
@@ -122,8 +148,7 @@ void URatRaceTailComponent::ApplyPull()
 		return;
 	}
 
-	FVector Rope = GrabberPawn->GetActorLocation() - TargetTail->GetComponentLocation();
-	Rope.Z = 0.f;
+	FVector Rope = GetGrabPointLocation() - TargetTail->GetComponentLocation();
 	const float Distance = Rope.Size();
 	if (Distance > BreakDistance)
 	{

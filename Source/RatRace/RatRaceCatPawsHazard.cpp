@@ -82,6 +82,8 @@ bool ARatRaceCatPawsHazard::StartHazards(
 	const FVector& InFloorSize,
 	float InMaxSurfaceHeight)
 {
+	StopHazards();
+
 	if (!WarningMesh->GetStaticMesh() || !ImpactMesh->GetStaticMesh())
 	{
 		UE_LOG(LogTemp, Error, TEXT("Cat Paws: warning and impact meshes must be assigned."));
@@ -125,6 +127,24 @@ void ARatRaceCatPawsHazard::StopHazards()
 	Hitbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WarningMesh->SetVisibility(false);
 	ImpactMesh->SetVisibility(false);
+}
+
+float ARatRaceCatPawsHazard::GetAttackTimerRemaining() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		return FMath::Max(0.f, World->GetTimerManager().GetTimerRemaining(AttackTimerHandle));
+	}
+	return 0.f;
+}
+
+bool ARatRaceCatPawsHazard::IsAttackTimerActive() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		return World->GetTimerManager().IsTimerActive(AttackTimerHandle);
+	}
+	return false;
 }
 
 void ARatRaceCatPawsHazard::ScheduleNextAttack(float Delay)
@@ -172,6 +192,10 @@ void ARatRaceCatPawsHazard::ActivateStrike()
 	WarningMesh->SetVisibility(false);
 	ImpactMesh->SetVisibility(true);
 	Hitbox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	if (!bRunning)
+	{
+		return;
+	}
 
 	GetWorldTimerManager().SetTimer(
 		AttackTimerHandle,
@@ -183,6 +207,11 @@ void ARatRaceCatPawsHazard::ActivateStrike()
 
 void ARatRaceCatPawsHazard::EndStrike()
 {
+	if (!bRunning)
+	{
+		return;
+	}
+
 	bStrikeActive = false;
 	Hitbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ImpactMesh->SetVisibility(false);

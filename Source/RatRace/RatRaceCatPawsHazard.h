@@ -21,6 +21,22 @@ public:
 	bool StartHazards(const FVector& InArenaCenter, const FVector& InFloorSize, float InMaxSurfaceHeight);
 	void StopHazards();
 
+	bool IsRunning() const { return bRunning; }
+	bool IsStrikeActive() const { return bStrikeActive; }
+	int32 GetAttackCount() const { return AttackCount; }
+	float GetFirstAttackDelay() const { return FirstAttackDelay; }
+	float GetTelegraphDuration() const { return TelegraphDuration; }
+	float GetActiveDuration() const { return ActiveDuration; }
+	float GetInitialAttackInterval() const { return InitialAttackInterval; }
+	float GetMinimumAttackInterval() const { return MinimumAttackInterval; }
+	float GetIntervalReductionPerStrike() const { return IntervalReductionPerStrike; }
+	float GetMinStrikeWidth() const { return MinStrikeWidth; }
+	float GetAttackTimerRemaining() const;
+	bool IsAttackTimerActive() const;
+	UStaticMeshComponent* GetWarningMesh() const { return WarningMesh; }
+	UStaticMeshComponent* GetImpactMesh() const { return ImpactMesh; }
+	UBoxComponent* GetHitbox() const { return Hitbox; }
+
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Cat Paws|Timing", meta = (ClampMin = "0.1"))
 	float FirstAttackDelay = 1.5f;

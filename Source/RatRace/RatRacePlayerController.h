@@ -6,7 +6,9 @@
 
 class UInputAction;
 class UInputMappingContext;
+class ULocalPlayer;
 class ARatRaceCharacter;
+class SWidget;
 struct FInputActionValue;
 
 /**
@@ -22,7 +24,42 @@ public:
 	ARatRacePlayerController();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void ReceivedPlayer() override;
+
+	/** Restores GameOnly input mode, viewport capture/ignore flags, and Slate viewport focus for player 0. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	void RestoreGameplayInputMode();
+
+	/** Switches player 0 to UIOnly cursor/viewport flags and optionally focuses the pause menu widget. */
+	void SetPauseMenuInputMode(TSharedPtr<SWidget> FocusWidget = nullptr);
+
+	/** Removes gameplay Enhanced Input mapping context, clears movement lock, and releases any active tail grab. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	void CleanupGameplayInput();
+
+	/** Cleans up arena gameplay input and restores menu UIOnly cursor/viewport flags for player 0. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	void PrepareForMainMenuReturn();
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Input")
+	bool HasGameplayMappingContext() const;
+
+	bool HasKeyboardMappings() const;
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	bool RequestReturnToMainMenu();
+
+	bool HasReturnToMenuMappings() const;
+
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	bool RequestTogglePause();
+
+	bool HasPauseMappings() const;
+
+	/** Triggers the primary interact action (E / RT): mode-specific action (e.g. Plague bite) or tail grab. */
+	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
+	bool RequestInteractAction();
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
@@ -44,8 +81,11 @@ private:
 	void HandleMove(const FInputActionValue& Value);
 	void HandleJumpStarted();
 	void HandleJumpCompleted();
+	void HandleGrabStarted();
 	void HandleGrabTriggered();
 	void HandleGrabCompleted();
+	void HandleReturnToMenuStarted();
+	void HandlePauseStarted();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> MoveAction;
@@ -57,7 +97,15 @@ private:
 	TObjectPtr<UInputAction> GrabAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ReturnToMenuAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PauseAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
 
+	TWeakObjectPtr<ULocalPlayer> RegisteredLocalPlayer;
 	TWeakObjectPtr<ARatRaceCharacter> ControlledRat;
+	bool bConsumeCurrentInteractHold = false;
 };

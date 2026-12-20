@@ -43,8 +43,15 @@ public:
 	/** Safe to call more than once; builds only the first time. */
 	void BuildArena();
 
+	/** Overrides floor and platform colors before BuildArena() runs so each mini-game can look distinct. */
+	void ApplyVisualTheme(
+		const FLinearColor& InFloorColor,
+		const FLinearColor& InPrimaryPlatformColor,
+		const FLinearColor& InSecondaryPlatformColor);
+
 	ACameraActor* GetArenaCamera() const { return ArenaCamera; }
 	FVector GetFloorSize() const { return FloorSize; }
+	FLinearColor GetFloorColor() const { return FloorColor; }
 	float GetMaxSurfaceHeight() const;
 
 protected:

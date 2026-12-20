@@ -1,6 +1,7 @@
 #include "RatRaceGameMode.h"
 
 #include "Components/CapsuleComponent.h"
+#include "CoopGameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -15,12 +16,14 @@
 #include "RatRaceCatPawsHazard.h"
 #include "RatRaceCharacter.h"
 #include "RatRaceGamepadRouter.h"
+#include "RatRaceHUD.h"
+#include "RatRaceMatchScoring.h"
 #include "RatRacePlayerController.h"
 #include "RatRaceTailComponent.h"
+#include "SRatRacePauseMenu.h"
 
 namespace
 {
-	constexpr int32 MatchStatusMessageKey = 0x524154;
 	constexpr float CapsuleFallbackHalfHeight = 90.f;
 
 	const TCHAR* GetPhaseLabel(ERatRaceMatchPhase Phase)
@@ -38,23 +41,6 @@ namespace
 		default:
 			return TEXT("");
 		}
-	}
-
-	FString GetScoreSummary(const ARatRaceGameMode& GameMode, int32 PlayerCount)
-	{
-		FString Summary(TEXT("Score: "));
-		for (int32 PlayerIndex = 0; PlayerIndex < PlayerCount; ++PlayerIndex)
-		{
-			if (PlayerIndex > 0)
-			{
-				Summary += TEXT(" | ");
-			}
-			Summary += FString::Printf(
-				TEXT("P%d %d"),
-				PlayerIndex + 1,
-				GameMode.GetPlayerScore(PlayerIndex));
-		}
-		return Summary;
 	}
 
 	FString GetMatchWinnerSummary(const ARatRaceGameMode& GameMode)
@@ -84,7 +70,12 @@ ARatRaceGameMode::ARatRaceGameMode()
 
 	DefaultPawnClass = ARatRaceCharacter::StaticClass();
 	PlayerControllerClass = ARatRacePlayerController::StaticClass();
+	HUDClass = ARatRaceHUD::StaticClass();
 	ArenaBuilderClass = ARatRaceArenaBuilder::StaticClass();
+
+	RoundTitle = FText::FromString(TEXT("Cat Paws"));
+	RoundRulesText = FText::FromString(TEXT("Dodge the cat paws and survive until the timer ends. Surviving rats earn 1 point."));
+	ControlsHintText = FText::FromString(TEXT("Move: Left Stick / WASD  |  Jump: A / Space  |  Grab Tail: RT / E  |  Pause: Start / Esc"));
 
 	SpawnPoints = {
 		FVector(-450.f, -650.f, 0.f),
@@ -94,10 +85,10 @@ ARatRaceGameMode::ARatRaceGameMode()
 	};
 
 	PlayerColors = {
-		FLinearColor(0.9f, 0.05f, 0.05f), // red
-		FLinearColor(0.05f, 0.2f, 0.9f),  // blue
-		FLinearColor(0.05f, 0.75f, 0.1f), // green
-		FLinearColor(0.95f, 0.8f, 0.05f), // yellow
+		UCoopGameInstance::GetDefaultPlayerColor(0),
+		UCoopGameInstance::GetDefaultPlayerColor(1),
+		UCoopGameInstance::GetDefaultPlayerColor(2),
+		UCoopGameInstance::GetDefaultPlayerColor(3),
 	};
 }
 
@@ -112,18 +103,30 @@ void ARatRaceGameMode::BeginPlay()
 	{
 		// One shared view: only player 0's view target is rendered, full screen.
 		Viewport->SetForceDisableSplitscreen(true);
+		// Ensure input is not left suppressed if traveling from a UIOnly main menu map.
+		Viewport->SetIgnoreInput(false);
 	}
 
-	// Player 0 already exists (created by the engine). Add the rest with ControllerId == index,
-	// which maps them to the platform user / gamepad with the same index.
-	const int32 PlayerCount = FMath::Clamp(NumLocalPlayers, 2, 4);
-	for (int32 ControllerId = 1; ControllerId < PlayerCount; ++ControllerId)
+	UGameInstance* GameInstance = GetGameInstance();
+	const UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GameInstance);
+	const bool bFromConfirmedLobby = CoopGameInstance && CoopGameInstance->HasConfirmedLobbyRoster();
+	ActivePlayerCount = ResolveTargetPlayerCount();
+
+	// When launching L_RatRace directly in the editor without a lobby, auto-fill up to NumLocalPlayers
+	// so solo testing still has a full debug match. When arriving from a confirmed lobby, preserve the
+	// exact agreed roster and never auto-create extra players beyond it.
+	const int32 ExistingLocalPlayers = GameInstance ? GameInstance->GetNumLocalPlayers() : 0;
+	if (!bFromConfirmedLobby && ExistingLocalPlayers < ActivePlayerCount)
 	{
-		if (!UGameplayStatics::GetPlayerControllerFromID(World, ControllerId))
+		for (int32 ControllerId = 1; ControllerId < ActivePlayerCount; ++ControllerId)
 		{
-			if (!UGameplayStatics::CreatePlayer(World, ControllerId, true))
+			const bool bHasLocalPlayer = GameInstance && GameInstance->FindLocalPlayerFromControllerId(ControllerId) != nullptr;
+			if (!bHasLocalPlayer && !UGameplayStatics::GetPlayerControllerFromID(World, ControllerId))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("RatRace: failed to create local player %d"), ControllerId);
+				if (!UGameplayStatics::CreatePlayer(World, ControllerId, true))
+				{
+					UE_LOG(LogTemp, Warning, TEXT("RatRace: failed to create local player %d"), ControllerId);
+				}
 			}
 		}
 	}
@@ -145,15 +148,7 @@ void ARatRaceGameMode::BeginPlay()
 
 void ARatRaceGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	StopCatPawsHazards();
-	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
-	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
-	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
-	if (GamepadRouter.IsValid() && FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Get().UnregisterInputPreProcessor(GamepadRouter);
-	}
-	GamepadRouter.Reset();
+	CleanupArenaInputAndSession();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -167,10 +162,13 @@ void ARatRaceGameMode::AssignGamepadsToPlayers()
 {
 	bGamepadAssignmentDirty = false;
 
-	// Input events reach the local player whose FPlatformUserId owns the device. With Windows'
-	// default policy (PrimaryUserSharesKeyboardAndFirstGamepad) which user a pad lands on depends
-	// on connection order, so pads can end up sharing player 0. Pin them explicitly instead:
-	// keyboard stays with player 0, gamepads go to players 0..N-1 in connection order.
+	if (UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
+	{
+		CoopGameInstance->AssignGamepadsToLocalPlayers(bShowGamepadAssignment);
+		return;
+	}
+
+	// Fallback when running under a plain UGameInstance (e.g. unit test worlds).
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 	const TArray<ULocalPlayer*>& LocalPlayers = GetGameInstance()->GetLocalPlayers();
 
@@ -209,47 +207,14 @@ void ARatRaceGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (bReturningToMainMenu)
+	{
+		return;
+	}
+
 	if (bGamepadAssignmentDirty)
 	{
 		AssignGamepadsToPlayers();
-	}
-
-	if (bShowMatchStatus && GEngine)
-	{
-		const float Remaining = GetPhaseTimeRemaining();
-		const int32 Seconds = FMath::Max(0, FMath::CeilToInt(Remaining));
-		FString Status;
-
-		switch (MatchPhase)
-		{
-		case ERatRaceMatchPhase::Countdown:
-		case ERatRaceMatchPhase::Playing:
-			Status = FString::Printf(
-				TEXT("Round %d / %d\n%s: %d"),
-				CurrentRound,
-				FMath::Max(1, NumRounds),
-				GetPhaseLabel(MatchPhase),
-				Seconds);
-			break;
-		case ERatRaceMatchPhase::RoundResults:
-			Status = FString::Printf(
-				TEXT("Round %d / %d\n%s\n%s"),
-				CurrentRound,
-				FMath::Max(1, NumRounds),
-				GetPhaseLabel(MatchPhase),
-				*GetScoreSummary(*this, FMath::Clamp(NumLocalPlayers, 2, 4)));
-			break;
-		case ERatRaceMatchPhase::MatchResults:
-			Status = FString::Printf(
-				TEXT("Match complete\n%s\n%s\nPress A or Space to play again"),
-				*GetMatchWinnerSummary(*this),
-				*GetScoreSummary(*this, FMath::Clamp(NumLocalPlayers, 2, 4)));
-			break;
-		default:
-			break;
-		}
-
-		GEngine->AddOnScreenDebugMessage(MatchStatusMessageKey, 1.1f, FColor::White, Status, true);
 	}
 
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -301,9 +266,27 @@ ACameraActor* ARatRaceGameMode::GetArenaCamera()
 
 void ARatRaceGameMode::StartMatch()
 {
+	if (bReturningToMainMenu)
+	{
+		return;
+	}
+
+	ClearPauseState();
+	OnMatchReset();
+	EndRoundGameplay();
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
-	PlayerScores.Init(0, FMath::Clamp(NumLocalPlayers, 2, 4));
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+		{
+			RatPC->RestoreGameplayInputMode();
+		}
+	}
+
+	ActivePlayerCount = ResolveTargetPlayerCount();
+	PlayerScores.Init(0, ActivePlayerCount);
 	CurrentRound = 1;
 	StartRoundCountdown();
 }
@@ -337,7 +320,7 @@ void ARatRaceGameMode::StartRound()
 
 	MatchPhase = ERatRaceMatchPhase::Playing;
 	SetPlayersCanMove(true);
-	if (!StartCatPawsHazards())
+	if (!BeginRoundGameplay())
 	{
 		FinishCurrentRound();
 		return;
@@ -359,7 +342,8 @@ void ARatRaceGameMode::FinishCurrentRound()
 	}
 
 	GetWorldTimerManager().ClearTimer(RoundTimerHandle);
-	StopCatPawsHazards();
+	EndRoundGameplay();
+	OnBeforeAwardRoundPoints();
 	AwardRoundPoints();
 	MatchPhase = ERatRaceMatchPhase::RoundResults;
 	SetPlayersCanMove(false);
@@ -398,7 +382,7 @@ void ARatRaceGameMode::ContinueAfterRoundResults()
 
 bool ARatRaceGameMode::StartNextMatch()
 {
-	if (MatchPhase != ERatRaceMatchPhase::MatchResults)
+	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu || bMatchPaused)
 	{
 		return false;
 	}
@@ -407,9 +391,211 @@ bool ARatRaceGameMode::StartNextMatch()
 	return true;
 }
 
-void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
+bool ARatRaceGameMode::ReturnToMainMenu()
 {
-	if (MatchPhase != ERatRaceMatchPhase::Playing || !Controller || IsPlayerEliminated(Controller))
+	if (MatchPhase != ERatRaceMatchPhase::MatchResults || bReturningToMainMenu || bMatchPaused)
+	{
+		return false;
+	}
+
+	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
+	return ExecuteReturnToMainMenu(TrimmedMapPath);
+}
+
+bool ARatRaceGameMode::OpenPauseMenu()
+{
+	if (bReturningToMainMenu || MatchPhase == ERatRaceMatchPhase::MatchResults)
+	{
+		return false;
+	}
+
+	if (bMatchPaused)
+	{
+		return true;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	bMatchPaused = true;
+	bPauseConfirmExit = false;
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (APlayerController* PC = It->Get())
+		{
+			if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(PC->GetPawn()))
+			{
+				Rat->StopJumping();
+				if (URatRaceTailComponent* Tail = Rat->GetTail())
+				{
+					Tail->Release();
+				}
+			}
+		}
+	}
+
+	UGameplayStatics::SetGamePaused(World, true);
+	SyncPrimaryHudAndPauseFocus();
+	return true;
+}
+
+bool ARatRaceGameMode::ResumeMatch()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return false;
+	}
+
+	ClearPauseState();
+
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+		{
+			if (ARatRaceHUD* RatHud = *It)
+			{
+				RatHud->RefreshHudState();
+			}
+		}
+
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+			{
+				RatPC->RestoreGameplayInputMode();
+			}
+		}
+	}
+
+	return true;
+}
+
+bool ARatRaceGameMode::TogglePauseMenu()
+{
+	if (bReturningToMainMenu || MatchPhase == ERatRaceMatchPhase::MatchResults)
+	{
+		return false;
+	}
+
+	if (bMatchPaused)
+	{
+		if (bPauseConfirmExit)
+		{
+			CancelExitToMainMenuConfirmation();
+			return true;
+		}
+		return ResumeMatch();
+	}
+
+	return OpenPauseMenu();
+}
+
+void ARatRaceGameMode::RequestExitToMainMenuConfirmation()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return;
+	}
+
+	bPauseConfirmExit = true;
+	SyncPrimaryHudAndPauseFocus();
+}
+
+void ARatRaceGameMode::CancelExitToMainMenuConfirmation()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return;
+	}
+
+	bPauseConfirmExit = false;
+	SyncPrimaryHudAndPauseFocus();
+}
+
+bool ARatRaceGameMode::ConfirmExitMatchToMainMenu()
+{
+	if (!bMatchPaused || bReturningToMainMenu)
+	{
+		return false;
+	}
+
+	const FString TrimmedMapPath = MainMenuMapPath.TrimStartAndEnd();
+	return ExecuteReturnToMainMenu(TrimmedMapPath);
+}
+
+bool ARatRaceGameMode::ExecuteReturnToMainMenu(const FString& TrimmedMapPath)
+{
+	UWorld* World = GetWorld();
+	if (!World || !GEngine || !UCoopGameInstance::IsValidMapPackagePath(TrimmedMapPath))
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("RatRace: ReturnToMainMenu rejected invalid or unavailable map path '%s'"),
+			*TrimmedMapPath);
+		return false;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("RatRace: Returning to main menu '%s'"), *TrimmedMapPath);
+	PrepareForMainMenuReturn();
+
+	if (UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
+	{
+		if (!CoopGameInstance->ReturnToMainMenu(this, TrimmedMapPath))
+		{
+			bReturningToMainMenu = false;
+			return false;
+		}
+		return true;
+	}
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		for (int32 Index = GameInstance->GetNumLocalPlayers() - 1; Index >= 1; --Index)
+		{
+			const TArray<ULocalPlayer*>& Players = GameInstance->GetLocalPlayers();
+			if (Players.IsValidIndex(Index) && Players[Index])
+			{
+				GameInstance->RemoveLocalPlayer(Players[Index]);
+			}
+		}
+	}
+
+	if (APlayerController* PrimaryPC = World->GetFirstPlayerController())
+	{
+		PrimaryPC->ResetIgnoreMoveInput();
+		PrimaryPC->SetShowMouseCursor(true);
+		FInputModeUIOnly UIOnlyMode;
+		UIOnlyMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PrimaryPC->SetInputMode(UIOnlyMode);
+	}
+
+	if (UGameViewportClient* Viewport = World->GetGameViewport())
+	{
+		Viewport->SetIgnoreInput(true);
+		Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+		Viewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+	}
+
+	UGameplayStatics::OpenLevel(this, FName(*TrimmedMapPath), true);
+	return true;
+}
+
+void ARatRaceGameMode::PrepareForMainMenuReturn()
+{
+	ClearPauseState();
+	bReturningToMainMenu = true;
+	CleanupArenaInputAndSession();
+	CleanupArenaControllersAndHud();
+}
+
+void ARatRaceGameMode::MarkPlayerEliminatedWithoutEndingRound(AController* Controller)
+{
+	if (!Controller || IsPlayerEliminated(Controller))
 	{
 		return;
 	}
@@ -421,6 +607,13 @@ void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
 	}
 
 	EliminatedPlayers.Add(TWeakObjectPtr<AController>(Controller));
+	if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Pawn))
+	{
+		if (URatRaceTailComponent* Tail = Rat->GetTail())
+		{
+			Tail->Release();
+		}
+	}
 	Pawn->SetActorEnableCollision(false);
 	Pawn->SetActorHiddenInGame(true);
 
@@ -433,6 +626,21 @@ void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
 			Movement->DisableMovement();
 		}
 	}
+}
+
+void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
+{
+	if (MatchPhase != ERatRaceMatchPhase::Playing || !Controller || IsPlayerEliminated(Controller))
+	{
+		return;
+	}
+
+	if (!Controller->GetPawn())
+	{
+		return;
+	}
+
+	MarkPlayerEliminatedWithoutEndingRound(Controller);
 
 	if (GetAlivePlayerCount() <= 1)
 	{
@@ -440,9 +648,9 @@ void ARatRaceGameMode::EliminatePlayerForRound(AController* Controller)
 	}
 }
 
-bool ARatRaceGameMode::IsPlayerEliminated(AController* Controller) const
+bool ARatRaceGameMode::IsPlayerEliminated(const AController* Controller) const
 {
-	return Controller && EliminatedPlayers.Contains(TWeakObjectPtr<AController>(Controller));
+	return Controller && EliminatedPlayers.Contains(TWeakObjectPtr<AController>(const_cast<AController*>(Controller)));
 }
 
 int32 ARatRaceGameMode::GetAlivePlayerCount() const
@@ -464,32 +672,107 @@ int32 ARatRaceGameMode::GetPlayerScore(int32 PlayerIndex) const
 	return PlayerScores.IsValidIndex(PlayerIndex) ? PlayerScores[PlayerIndex] : 0;
 }
 
-TArray<int32> ARatRaceGameMode::GetMatchWinnerPlayerIndices() const
+FLinearColor ARatRaceGameMode::GetPlayerColor(int32 PlayerIndex) const
 {
-	TArray<int32> Winners;
-	if (PlayerScores.IsEmpty())
+	if (PlayerColors.Num() == 0)
 	{
-		return Winners;
+		return FLinearColor::White;
+	}
+	const int32 SafeIndex = FMath::Max(0, PlayerIndex);
+	return PlayerColors[SafeIndex % PlayerColors.Num()];
+}
+
+bool ARatRaceGameMode::IsPlayerIndexEliminated(int32 PlayerIndex) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || PlayerIndex < 0)
+	{
+		return false;
 	}
 
-	int32 HighestScore = 0;
-	for (const int32 Score : PlayerScores)
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
-		HighestScore = FMath::Max(HighestScore, Score);
-	}
-	if (HighestScore <= 0)
-	{
-		return Winners;
-	}
-
-	for (int32 PlayerIndex = 0; PlayerIndex < PlayerScores.Num(); ++PlayerIndex)
-	{
-		if (PlayerScores[PlayerIndex] == HighestScore)
+		APlayerController* PC = It->Get();
+		if (PC && GetPlayerIndex(PC) == PlayerIndex)
 		{
-			Winners.Add(PlayerIndex);
+			return IsPlayerEliminated(PC);
 		}
 	}
-	return Winners;
+
+	return false;
+}
+
+TArray<int32> ARatRaceGameMode::GetMatchWinnerPlayerIndices() const
+{
+	return RatRaceMatchScoring::FindWinners(PlayerScores);
+}
+
+FRatRaceMatchHudState ARatRaceGameMode::BuildMatchHudState() const
+{
+	FRatRaceMatchHudState State;
+	State.bVisible = bShowMatchStatus;
+	State.Phase = MatchPhase;
+	State.PhaseLabel = GetPhaseLabel(MatchPhase);
+	State.CurrentRound = CurrentRound;
+	State.TotalRounds = GetTotalRounds();
+	State.TimeRemainingSeconds = GetPhaseTimeRemaining();
+	State.DisplaySeconds = FMath::Max(0, FMath::CeilToInt(State.TimeRemainingSeconds));
+	State.ActivePlayerCount = FMath::Max(0, ActivePlayerCount);
+	State.AlivePlayerCount = GetAlivePlayerCount();
+	State.RoundTitle = RoundTitle;
+	State.RoundRules = RoundRulesText;
+	State.ControlsHint = ControlsHintText;
+	State.bShowRulesOverlay = MatchPhase == ERatRaceMatchPhase::Countdown;
+	State.bShowRoundResultsOverlay = MatchPhase == ERatRaceMatchPhase::RoundResults;
+	State.bShowMatchResultsOverlay = MatchPhase == ERatRaceMatchPhase::MatchResults;
+	State.bShowCenterOverlay = State.bShowRulesOverlay || State.bShowRoundResultsOverlay || State.bShowMatchResultsOverlay;
+
+	TArray<int32> MatchWinners;
+	if (MatchPhase == ERatRaceMatchPhase::RoundResults)
+	{
+		State.OutcomeSummary = BuildRoundResultsSummary();
+	}
+	else if (MatchPhase == ERatRaceMatchPhase::MatchResults)
+	{
+		MatchWinners = GetMatchWinnerPlayerIndices();
+		State.OutcomeSummary = GetMatchWinnerSummary(*this);
+		State.RematchHint = FText::FromString(TEXT("Press A or Space to play again"));
+		State.ReturnToMenuHint = FText::FromString(TEXT("Press B, M, or Esc for Main Menu"));
+	}
+
+	State.Players.Reserve(State.ActivePlayerCount);
+	for (int32 PlayerIndex = 0; PlayerIndex < State.ActivePlayerCount; ++PlayerIndex)
+	{
+		FRatRacePlayerHudInfo PlayerInfo;
+		PlayerInfo.PlayerIndex = PlayerIndex;
+		PlayerInfo.Label = FString::Printf(TEXT("P%d"), PlayerIndex + 1);
+		PlayerInfo.Color = GetPlayerColor(PlayerIndex);
+		PlayerInfo.Score = GetPlayerScore(PlayerIndex);
+		PlayerInfo.bIsEliminated = IsPlayerIndexEliminated(PlayerIndex);
+		PlayerInfo.bIsMatchWinner = (MatchPhase == ERatRaceMatchPhase::MatchResults) && MatchWinners.Contains(PlayerIndex);
+		State.Players.Add(MoveTemp(PlayerInfo));
+	}
+
+	PopulateModeHudState(State);
+	return State;
+}
+
+FString ARatRaceGameMode::BuildRoundResultsSummary() const
+{
+	const int32 AliveCount = GetAlivePlayerCount();
+	return AliveCount > 0
+		? FString::Printf(TEXT("%d %s survived (+1 pt)"), AliveCount, AliveCount == 1 ? TEXT("rat") : TEXT("rats"))
+		: TEXT("No survivors");
+}
+
+bool ARatRaceGameMode::BeginRoundGameplay()
+{
+	return StartCatPawsHazards();
+}
+
+void ARatRaceGameMode::EndRoundGameplay()
+{
+	StopCatPawsHazards();
 }
 
 void ARatRaceGameMode::AwardRoundPoints()
@@ -618,6 +901,105 @@ void ARatRaceGameMode::StopCatPawsHazards()
 	}
 }
 
+void ARatRaceGameMode::CleanupArenaInputAndSession()
+{
+	ClearPauseState();
+	OnMatchReset();
+	EndRoundGameplay();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PhaseTimerHandle);
+		World->GetTimerManager().ClearTimer(RoundTimerHandle);
+	}
+
+	if (DeviceConnectionHandle.IsValid())
+	{
+		IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
+		DeviceConnectionHandle.Reset();
+	}
+	bGamepadAssignmentDirty = false;
+
+	if (GamepadRouter.IsValid())
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(GamepadRouter);
+		}
+		GamepadRouter.Reset();
+	}
+
+	bMatchMovementLockApplied = false;
+}
+
+void ARatRaceGameMode::CleanupArenaControllersAndHud()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+	{
+		if (ARatRaceHUD* RatHud = *It)
+		{
+			RatHud->PrepareForMainMenuReturn();
+		}
+	}
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ARatRacePlayerController* RatPC = Cast<ARatRacePlayerController>(It->Get()))
+		{
+			RatPC->PrepareForMainMenuReturn();
+		}
+		else if (APlayerController* PC = It->Get())
+		{
+			PC->ResetIgnoreMoveInput();
+		}
+	}
+}
+
+void ARatRaceGameMode::ClearPauseState()
+{
+	bMatchPaused = false;
+	bPauseConfirmExit = false;
+	if (UWorld* World = GetWorld())
+	{
+		if (UGameplayStatics::IsGamePaused(World))
+		{
+			UGameplayStatics::SetGamePaused(World, false);
+		}
+	}
+}
+
+void ARatRaceGameMode::SyncPrimaryHudAndPauseFocus()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TSharedPtr<SWidget> PauseWidget;
+	for (TActorIterator<ARatRaceHUD> It(World); It; ++It)
+	{
+		if (ARatRaceHUD* RatHud = *It)
+		{
+			RatHud->RefreshHudState();
+			if (!PauseWidget.IsValid() && RatHud->GetPauseMenuWidget().IsValid())
+			{
+				PauseWidget = RatHud->GetPauseMenuWidget();
+			}
+		}
+	}
+
+	if (ARatRacePlayerController* PrimaryPC = Cast<ARatRacePlayerController>(World->GetFirstPlayerController()))
+	{
+		PrimaryPC->SetPauseMenuInputMode(PauseWidget);
+	}
+}
+
 ARatRaceArenaBuilder* ARatRaceGameMode::EnsureArena()
 {
 	if (Arena)
@@ -643,9 +1025,30 @@ ARatRaceArenaBuilder* ARatRaceGameMode::EnsureArena()
 
 	if (Arena)
 	{
+		ConfigureArenaBuilder(Arena);
 		Arena->BuildArena();
 	}
 	return Arena;
+}
+
+int32 ARatRaceGameMode::ResolveTargetPlayerCount() const
+{
+	const int32 DefaultCount = FMath::Clamp(NumLocalPlayers, 2, 4);
+	if (const UCoopGameInstance* CoopGameInstance = Cast<UCoopGameInstance>(GetGameInstance()))
+	{
+		return CoopGameInstance->ResolveArenaPlayerCount(DefaultCount);
+	}
+
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		const int32 ExistingPlayers = GameInstance->GetNumLocalPlayers();
+		if (ExistingPlayers >= 2)
+		{
+			return FMath::Clamp(ExistingPlayers, 2, 4);
+		}
+	}
+
+	return DefaultCount;
 }
 
 int32 ARatRaceGameMode::GetPlayerIndex(const AController* Controller) const
