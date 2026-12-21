@@ -207,7 +207,7 @@
 
 - `RatRaceEditor Win64 Development` собран успешно (0 ошибок).
 - Полный набор UE Automation `RatRace`: **45 из 45 пройдено, 0 провалено** (40 прежних + 5 новых тестов в `RatRaceRotationTests.cpp`).
-- Упакована сборка `Windows x64 Development` v5 через `Scripts/PackageWindowsDemo.ps1` в каталог `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v5` (`BuildCookRun` успешен, `ExitCode=0`).
+- Упакована сборка `Windows x64 Development` v5 через `Scripts/PackageWindowsDemo.ps1` в каталог `<ToolsDir>\Builds\WindowsDemo-Development-v5` (`BuildCookRun` успешен, `ExitCode=0`).
 - Автоматическая дымовая проверка `RatRace.exe` v5 подтвердила загрузку `L_MainMenu`, `L_RatRace` и `L_PlagueRat` и штатное закрытие (`ExitCode=0`).
 
 ### Ручная приёмка Windows x64 Development v5 владельцем
@@ -226,7 +226,7 @@
 - Активирована третья карточка. Tug of War включается в общий `FRatRaceShuffleBag`, поэтому стандартный Random Match использует все три арены по одному разу за матч. `DefaultGame.ini` включает новую карту в Windows-пакет.
 - Правила, управление, автоматизированные сценарии и список ручной приёмки приведены в [TESTING.md](TESTING.md). Issue #22 остаётся в статусе `ManualPending`.
 - `RatRaceEditor Win64 Development` собран на UE 5.7.4. UE Automation завершилась 49/49 без провалов. Все 45 тестов из Windows v5 сохранены, добавлены 3 теста Tug of War и регрессия для шести направлений ротации.
-- `RatRace Win64 Development` собран. Windows Cook обработал 460 пакетов без ошибок и сохранил четыре целевые карты. Staging штатного скрипта остановился на отказе в записи `C:\Program Files\Epic Games\UE_5.7\Engine\Intermediate\Build\BuildCookRun\StagedBuild_RatRace.ini`. Готовый архив Windows v6 и его дымовая проверка ожидают упаковки в каталоге `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v6`.
+- `RatRace Win64 Development` собран. Windows Cook обработал 460 пакетов без ошибок и сохранил четыре целевые карты. Staging штатного скрипта остановился на отказе в записи `C:\Program Files\Epic Games\UE_5.7\Engine\Intermediate\Build\BuildCookRun\StagedBuild_RatRace.ini`. Готовый архив Windows v6 и его дымовая проверка ожидают упаковки в каталоге `<ToolsDir>\Builds\WindowsDemo-Development-v6`.
 - Проверен standalone-запуск четырёх карт. По диагностическим кадрам 1280×720 и 1920×1080 скорректированы экспозиция и кадрирование камеры Tug of War, после чего на обоих разрешениях проверены границы секций, канат, подсказки и экран начала раунда. Оба Win64-таргета пересобраны, итоговый повторный прогон UE Automation прошёл 49/49.
 
 ## 21 декабря 2026 года — ручная приёмка Windows v6, исправление карточки Tug of War и упаковка Windows v6.1 (Ref #22)
@@ -251,9 +251,9 @@
 ### Сборка, тесты и упаковка Windows v6.1
 
 - Добавлен целевой регрессионный тест `RatRace.TugOfWar.MenuCardIntegrationAndDirectLaunch` (реальная инстанциация `WBP_MainMenu` в viewport с выполнением `RefreshLevelTitle`, проверка `CardButton->GetIsEnabled()` для всех 5 карточек, выбор `Tug of War` через `CardButton->OnClicked`, очистка `Random Match`, правила, адрес `L_TugOfWar`, проверка готовности 2–4 игроков, прямой запуск без ротации, сохранение пула `Random Match` и работоспособность карточек 1–2), обновлена проверка карточек в `RatRace.Plague.InitialSelectionAndVisuals` и усилены проверки 20-секундного падения секции 2, сохранения коллизии секции 3, таймаута 30 с и нулевых очков всем игрокам при одновременном выбытии в `RatRace.TugOfWar.SectionsScoringAndRematch`.
-- `RatRaceEditor Win64 Development` собран (0 ошибок). Полный набор UE Automation `RatRace`: **50/50** (0 провалов; отчёт `C:\Users\Lenovo\RatRaceTools\Reports\Issue22-v6.1-Automation-20261221-124939`).
-- Упаковка Windows x64 Development v6.1 через `Scripts/PackageWindowsDemo.ps1` завершилась успешно (`ExitCode=0`, Build + Cook + Stage + Pak/IoStore + Archive) в `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v6.1` (сборки v4, v5 и v6 не изменялись).
-- Дымовой запуск упакованного `RatRace.exe` прошёл **4/4** (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, 0 ошибок медиа и фатальных ошибок; журналы в `C:\Users\Lenovo\RatRaceTools\Reports\Issue22-Smoke-v6.1`).
+- `RatRaceEditor Win64 Development` собран (0 ошибок). Полный набор UE Automation `RatRace`: **50/50** (0 провалов; отчёт `<ToolsDir>\Reports\Issue22-v6.1-Automation-20261221-124939`).
+- Упаковка Windows x64 Development v6.1 через `Scripts/PackageWindowsDemo.ps1` завершилась успешно (`ExitCode=0`, Build + Cook + Stage + Pak/IoStore + Archive) в `<ToolsDir>\Builds\WindowsDemo-Development-v6.1` (сборки v4, v5 и v6 не изменялись).
+- Дымовой запуск упакованного `RatRace.exe` прошёл **4/4** (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, 0 ошибок медиа и фатальных ошибок; журналы в `<ToolsDir>\Reports\Issue22-Smoke-v6.1`).
 - **Повторная целевая ручная приёмка Windows v6.1 владельцем:** **15/15** пройдено, **0** провалов (главное меню 7/7, падение второй секции через 20 с, сохранение третьей секции, очки выжившим по истечении 30 с — 3/3, регрессии Random Match, состава, счёта, возврата в меню и стабильности — 5/5). Все дефекты v6 устранены. Физические геймпады (#5, #20) и отдельное подтверждение оглушения/защиты от мгновенного обратного укуса в `Plague Rat` (#23) остаются неподтверждёнными вручную. Реализация Tug of War зафиксирована отдельным локальным коммитом `dc0a914`.
 
 ## 21 декабря 2026 года — профилирование Radeon 780M, точечная оптимизация и упаковка Windows v7 (Refs #25, #6)
@@ -267,7 +267,7 @@
   - `RatRaceCharacter.cpp`, `RatRaceCatPawsHazard.cpp`: отключены тени у плоских индикаторов/телеграфов.
 - Добавлен регрессионный тест `RatRace.Performance.Radeon780MProfileAndCleanup`. Полный набор UE Automation прошёл **51/51** (0 провалов).
 - Упакована финальная демо-сборка `WindowsDemo-Development-v7` (`ExitCode=0`, контейнер IoStore 212.8 МиБ против 268.2 МиБ в v6.1). Дымовые проверки packaged DX12 пройдены **4/4** (`ExitCode=0`).
-- Повторные замеры v7 подтвердили **~60.0 FPS при 1920×1080** на всех картах (`GPU 5.0–7.6 ms`, ускорение GPU в 3.5–5×, 0 кадров >33.3 мс, RAM 1.09–1.37 ГБ на аренах) и **168.9 FPS** при 1280×720. Подробный отчёт и черновик release notes для `v0.1.0-alpha.2` сохранены в `C:\Users\Lenovo\RatRaceTools\Reports\Issue25-PerfAndAlpha2-Report.md`.
+- Повторные замеры v7 подтвердили **~60.0 FPS при 1920×1080** на всех картах (`GPU 5.0–7.6 ms`, ускорение GPU в 3.5–5×, 0 кадров >33.3 мс, RAM 1.09–1.37 ГБ на аренах) и **168.9 FPS** при 1280×720. Подробный отчёт и черновик release notes для `v0.1.0-alpha.2` сохранены в `<ToolsDir>\Reports\Issue25-PerfAndAlpha2-Report.md`.
 - **Финальная ручная приёмка Windows v7 владельцем (21 декабря 2026):** **18/18** пройдено, **0** провалов (графика 6/6, игровой процесс 8/8, стабильность 4/4). Физические геймпады (#5, #20) и отдельное ручное подтверждение оглушения и защиты от мгновенного обратного укуса в `Plague Rat` (#23; покрыто автотестами) остаются неподтверждёнными вручную. Сборка v7 готова к публикации `v0.1.0-alpha.2`.
 
 ## 21 декабря 2026 года — баланс мини-игр, ориентация персонажей и приёмка Windows v8 (Refs #23)
@@ -276,5 +276,12 @@
 - **Cat Paws:** `ARatRaceCatPawsHazard` расширен до многолапового пула (до `6` одновременно активных слотов, переиспользуемые non-shadow-casting меши и общие MID) с 4-этапной прогрессией по ходу 60-секундного раунда (`0–25%`: `1` лапа / `2.5 с`; `25–50%`: `2` / `2.0 с`; `50–75%`: `2` / `1.5 с`; `75–100%`: `3` / `1.0 с`), независимыми таймерами телеграфа (`1.0 с`) и удара (`0.65 с`) и гарантией свободного пространства для уклонения (`≥35%` арены).
 - **Tug of War:** крысы ориентированы от центральной дыры к внешнему краю платформы (`ARatRaceTugArena::PlayerDirection`), сохраняют ориентацию при подтягивании назад и восстанавливают `bOrientRotationToMovement` по окончании раунда/выходе.
 - **Захват хвоста:** захватившая крыса отключает `bOrientRotationToMovement` и плавно ориентируется лицом к удерживаемой крысе, двигаясь задом при оттягивании без инверсии ввода; штатная ориентация восстанавливается при освобождении, разрыве, выбытии, паузе и конце раунда.
-- **Сборка, тесты и замеры:** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны без ошибок; UE Automation `RatRace`: **55/55** (`0` провалов; отчёт `C:\Users\Lenovo\RatRaceTools\Reports\v8-Automation-20261221-175134`); упаковка `WindowsDemo-Development-v8` (`ExitCode=0`, IoStore `212.82 МиБ`); дымовые проверки packaged DX12 **4/4** (`ExitCode=0`); сравнительный замер `Cat Paws` 4P 1920×1080 на Radeon 780M (DX12, AC 100%, Balanced): `v7` `139.1 FPS` (`GPU 4.8 ms`) vs `v8 MaxDiff` `142.0 FPS` (`GPU 4.8 ms`, `0` кадров `>33.3 ms`).
+- **Сборка, тесты и замеры:** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны без ошибок; UE Automation `RatRace`: **55/55** (`0` провалов; отчёт `<ToolsDir>\Reports\v8-Automation-20261221-175134`); упаковка `WindowsDemo-Development-v8` (`ExitCode=0`, IoStore `212.82 МиБ`); дымовые проверки packaged DX12 **4/4** (`ExitCode=0`); сравнительный замер `Cat Paws` 4P 1920×1080 на Radeon 780M (DX12, AC 100%, Balanced): `v7` `139.1 FPS` (`GPU 4.8 ms`) vs `v8 MaxDiff` `142.0 FPS` (`GPU 4.8 ms`, `0` кадров `>33.3 ms`).
 - **Ручная приёмка Windows v8 владельцем (21 декабря 2026):** **37/37** пройдено, **0** провалов (`Plague Rat` 8/8, включая оглушение и защиту от мгновенного обратного укуса; `Cat Paws` 10/10; `Tug of War` 5/5; захват хвоста 7/7; регрессии 7/7). Физические геймпады (#5, #20) остаются непроверенными. Сборка v8 принята к публикации `v0.1.0-alpha.3`.
+
+
+## 21 декабря 2026 года — комплексное обновление документации к демоверсии (`v0.1.0-alpha.3`)
+
+- Подготовлен англоязычный комплект публичной документации: `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/GAME_DESIGN.md`, `docs/CONTROLS.md`, `docs/ARCHITECTURE.md`, `docs/BUILD.md`, `docs/PERFORMANCE.md`, `docs/images/README.md` (список реальных скриншотов для ручного захвата).
+- Актуализированы существующие документы (`docs/TESTING.md`, `docs/PROJECT_STATE.md`, `docs/BUGS.md`, `docs/TASKS.md`, `docs/ASSET_REGISTRY.md`, `docs/ENVIRONMENT.md`, `docs/ROADMAP.md`, `PROJECT_CONTEXT.md`) с сохранением истории разработки.
+- Игровой код, конфигурации, ассеты и скрипты упаковки не изменялись.

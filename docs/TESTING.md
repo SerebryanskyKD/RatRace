@@ -10,7 +10,7 @@
 | `RatRace.World.Match.EliminationAndRecovery` | Видимость, коллизия и движение при выбытии и возврате, досрочное завершение с одним выжившим |
 | `RatRace.World.Tail.GrabAndRelease` | Дистанция захвата, взаимные ссылки, конкурирующий захват и восстановление ориентации |
 | `RatRace.World.Tail.BreakAtDistance` | Освобождение хвоста при увеличении дистанции |
-| `RatRace.World.Tail.EliminatedTarget` | Запрет захвата выбывшей цели. Текущий дефект описан в [BUGS.md](BUGS.md) |
+| `RatRace.World.Tail.EliminatedTarget` | Запрет захвата выбывшей цели (исправлено и закрыто в #17) |
 | `RatRace.Task.Teab2b8c0ab4565c5.TelegraphToStrikeSequence` | Телеграф и удар «Кошачьих лап», границы зоны, коллизия и выбытие игроков |
 | `RatRace.Task.Teab2b8c0ab4565c5.CadenceAccelerationAndCleanup` | 4-этапная прогрессия волн «Кошачьих лап» (`1@2.5с → 2@2.0с → 2@1.5с → 3@1.0с`), синхронное завершение раунда, отказ на слишком маленьком полу и повторный запуск во время удара |
 | `RatRace.CatPaws.EscalatingWavesIndependentStatesPauseAndCleanup` | Одновременные независимые состояния нескольких лап (удар + телеграф), запрет урона в телеграфе, лимит активных зон, безопасная зона уклонения, заморозка всех таймеров на паузе, полная очистка и сброс сложности в новом раунде |
@@ -39,6 +39,23 @@
 | `RatRace.Rotation.LobbySelectionAndStartGating` | Кнопка `Random Match (M)` и клавиша `M` в `URatRaceLobbySubsystem`, отображение режима/правил, блокировка старта до готовности 2+ игроков и переключение обратно на карточки мини-игр |
 | `RatRace.Rotation.EndToEndMultiRoundCrossModeAndRematch` | Сквозной 3-раундовый Random Match между Cat Paws, Plague Rat и Tug of War с переносом счёта, `MatchModeLabel` в HUD, итогом матча и повторным матчем. Каждая мини-игра участвует один раз |
 | `RatRace.Rotation.PauseExitClearsRotationAndAllowsSingleMode` | Выход через меню паузы во время Random Match сбрасывает ротацию и лобби; последующий одиночный матч `Cat Paws` запускается без утечки состояния Random Match |
+
+## Сводка проверок Windows v8 (`v0.1.0-alpha.3`, 21 декабря 2026)
+
+| Группа проверки | Статус | Результат | Примечания |
+| --- | --- | --- | --- |
+| UE Automation (`RatRace.*`) | Passed | **21/55** без предупреждений | Все проверки логики, баланса, меню, упаковки и регрессий |
+| UE Automation (`RatRace.*`) | Passed with known warnings | **34/55** с предупреждениями | Известные предупреждения очистки тестовых `UWorld` и негативных проверок (0 игровых дефектов) |
+| Ручная приёмка — Plague Rat | Passed | **8/8** | Включая 30 с, +20% скорости, оглушение и защиту от мгновенного обратного укуса |
+| Ручная приёмка — Cat Paws | Passed | **10/10** | 1→2→2→3 лапы, интервалы, читаемость, пауза, очистка и сброс сложности |
+| Ручная приёмка — Tug of War | Passed | **5/5** | Ориентация от дыры, QTE, падение секций, канат |
+| Ручная приёмка — Захват хвоста | Passed | **7/7** | Ориентация к сопернику, движение задом без инверсии, восстановление и пауза |
+| Ручная приёмка — Регрессии | Passed | **7/7** | Random Match, смена арен, общий счёт, повторный матч, возврат в меню, стабильность |
+| Packaged DX12 smoke tests | Passed | **4/4** | `L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar` (`ExitCode=0`) |
+| Физические геймпады | Not verified | — | Отслеживается в #5 и #20 (отсутствуют физические устройства) |
+| Провалы (`Failed`) | — | **0** | Актуальных провалов нет |
+
+Подробные замеры производительности приведены в [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Результаты Windows v5 (#21)
 
@@ -73,14 +90,14 @@
 
 ### Сборка Windows v8 (баланс трёх мини-игр и ориентация персонажей)
 
-- **Сборка и тесты:** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны без ошибок; `git diff --check` завершился с кодом `0`; полный набор UE Automation `RatRace` пройден **55/55** (`21` без предупреждений, `34` с известными предупреждениями тестового harness/негативных проверок, `0` провалов; отчёт `C:\Users\Lenovo\RatRaceTools\Reports\v8-Automation-20261221-175134`). Сохранены все 51 прежний тест и добавлены 4 целевых теста.
-- **Упаковка и дымовые проверки:** `Scripts/PackageWindowsDemo.ps1` собрал `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v8\RatRace.exe` (`ExitCode=0`, IoStore `212.82 МиБ`; v7 не изменён). Дымовые проверки packaged DX12 прошли **4/4** (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, `0` фатальных/медиа-ошибок; логи `C:\Users\Lenovo\RatRaceTools\Reports\v8-Smoke`).
+- **Сборка и тесты:** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны без ошибок; `git diff --check` завершился с кодом `0`; полный набор UE Automation `RatRace` пройден **55/55** (`21` без предупреждений, `34` с известными предупреждениями тестового harness/негативных проверок, `0` провалов; отчёт `<ToolsDir>\Reports\v8-Automation-20261221-175134`). Сохранены все 51 прежний тест и добавлены 4 целевых теста.
+- **Упаковка и дымовые проверки:** `Scripts/PackageWindowsDemo.ps1` собрал `<ToolsDir>\Builds\WindowsDemo-Development-v8\RatRace.exe` (`ExitCode=0`, IoStore `212.82 МиБ`; v7 не изменён). Дымовые проверки packaged DX12 прошли **4/4** (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, `0` фатальных/медиа-ошибок; логи `<ToolsDir>\Reports\v8-Smoke`).
 - **Сравнительный замер `Cat Paws` (4P, 1920×1080w, DX12, AMD Ryzen 7 8845H / Radeon 780M, Balanced, от сети 100%, `1800` кадров, прогрев `5.0 с`):**
   - `Windows v7` (`L_RatRace` 4P): **139.1 FPS** (`1% Low 73.7`, `Med 6.8 ms`, `P95 10.7 ms`, `GT 2.9 ms`, `RT 7.2 ms`, `GPU 4.8 ms`, `73` draw calls, `0` кадров `>33.3 ms`, RAM `1099.0 МБ`).
   - `Windows v8` (`L_RatRace` 4P, макс. сложность `ratrace.CatPawsForceProgress 0.85` — `3` лапы/волна @ `1.0 с`, до `6` активных зон): **142.0 FPS** (`1% Low 75.0`, `Med 6.7 ms`, `P95 10.4 ms`, `GT 2.9 ms`, `RT 7.0 ms`, `GPU 4.8 ms`, `75` draw calls, `0` кадров `>33.3 ms`, RAM `1096.0 МБ`).
   - `Windows v8` (`L_RatRace` 4P, обычная прогрессия): **156.5 FPS** (`1% Low 92.0`, `Med 6.2 ms`, `P95 8.1 ms`, `GPU 4.5 ms`, `74` draw calls, `0` кадров `>33.3 ms`, RAM `1094.4 МБ`).
   - `Windows v8` (`L_RatRace` 4P, `1280×720w`, макс. сложность): **143.7 FPS** (`1% Low 74.4`, `Med 6.6 ms`, `P95 10.1 ms`, `GPU 4.5 ms`, `75` draw calls, `0` кадров `>33.3 ms`, RAM `1087.8 МБ`).
-  - Сырые данные: `C:\Users\Lenovo\RatRaceTools\Reports\Perf-v8-CatPaws-1080p\summary.json`.
+  - Сырые данные: `<ToolsDir>\Reports\Perf-v8-CatPaws-1080p\summary.json`.
 - **Ручная приёмка Windows v8 (владелец, 21 декабря 2026):** **37/37** пройдено, **0** провалов (`Plague Rat` 8/8, включая оглушение после укуса и защиту от мгновенного обратного укуса; `Cat Paws` 10/10; `Tug of War` 5/5; захват хвоста 7/7; регрессии 7/7). Физические геймпады остаются непроверенными (#5, #20).
 
 ### Профилирование производительности и сборка Windows v7 (#25)
@@ -88,7 +105,7 @@
 - **Анализ 31 предупреждения UE Automation (отчёт v6.1):** 0 воспроизводимых игровых дефектов, 0 проблем производительности и 0 проблем упаковки. Все предупреждения относятся к тестовому окружению (`UWorld::CleanupWorld` в 31 тесте) и штатным негативным проверкам (лимит 4 игроков и невалидные пути карт).
 - **Условия замеров:** AMD Ryzen 7 8845H, AMD Radeon 780M (драйвер `32.0.31019.2002`), Windows 11, 32 ГБ RAM, план питания `Balanced`, работа от батареи (12% на v6.1, 6% на v7), packaged DX12 `CsvProfile -csvGpuStats`, прогрев 3 с, `r.VSync 0`, `t.MaxFPS 0`, `1% Low = 1000 / mean(slowest 1% FrameTime ms)`.
 - **Сравнение v6.1 → v7 (1920×1080):** `L_RatRace` 4P: 28.2 → **60.0 FPS** (`GPU 31.2 → 6.2 ms`), 2P: 25.3 → **59.7 FPS** (`GPU 35.2 → 7.6 ms`); `L_PlagueRat` 4P: 29.2 → **59.4 FPS** (`GPU 30.2 → 6.1 ms`), 2P: 34.1 → **59.6 FPS** (`GPU 25.5 → 6.1 ms`); `L_TugOfWar` 4P: 38.3 → **60.0 FPS** (`GPU 21.8 → 5.8 ms`), 2P: 51.0 → **60.0 FPS** (`GPU 15.5 → 5.4 ms`); `L_MainMenu`: `GPU 10.9 → 5.0 ms`; `L_RatRace` 4P 1280×720: 39.8 → **168.9 FPS** (`1% Low 105.2 FPS`). Длительных кадров >33.3 мс: **0** во всех 9 сценариях v7. RAM на аренах снижена с ~2.02–2.05 ГБ до **1.09–1.37 ГБ**.
-- **Тесты и упаковка v7:** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны без ошибок; UE Automation `RatRace`: **51/51** (0 провалов; `C:\Users\Lenovo\RatRaceTools\Reports\Issue25-v7-Automation-20261221-132729`); упаковка `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v7\RatRace.exe` (`ExitCode=0`, IoStore 212.81 МиБ); дымовые проверки packaged DX12: **4/4** (`ExitCode=0`, 0 фатальных/медиа-ошибок). Ограничения методики: при 1080p/900p в оконном режиме подача кадров была ограничена ~60 Гц, инструментальные тесты не эмулировали живой ввод в полном трёхраундовом цикле, результаты относятся к конкретной конфигурации и сценариям. Подробный отчёт: `C:\Users\Lenovo\RatRaceTools\Reports\Issue25-PerfAndAlpha2-Report.md`.
+- **Тесты и упаковка v7:** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны без ошибок; UE Automation `RatRace`: **51/51** (0 провалов; `<ToolsDir>\Reports\Issue25-v7-Automation-20261221-132729`); упаковка `<ToolsDir>\Builds\WindowsDemo-Development-v7\RatRace.exe` (`ExitCode=0`, IoStore 212.81 МиБ); дымовые проверки packaged DX12: **4/4** (`ExitCode=0`, 0 фатальных/медиа-ошибок). Ограничения методики: при 1080p/900p в оконном режиме подача кадров была ограничена ~60 Гц, инструментальные тесты не эмулировали живой ввод в полном трёхраундовом цикле, результаты относятся к конкретной конфигурации и сценариям. Подробный отчёт: `<ToolsDir>\Reports\Issue25-PerfAndAlpha2-Report.md`.
 - **Финальная ручная приёмка Windows v7 (владелец):** **18/18** пройдено, **0** провалов (графика 6/6, игровой процесс 8/8, стабильность 4/4).
 
 ### Оставшиеся ручные проверки
@@ -105,8 +122,8 @@
   - Главное меню (7/7): карточки `Cat Paws`, `Plague Rat` и `Tug of War` доступны; `Tug of War` выбирается мышью; карточки 4–5 недоступны; старт заблокирован до готовности; `Tug of War` запускается отдельно без ротации.
   - Перетягивание каната (3/3): вторая секция падает через 20 с; третья секция сохраняется; выжившие по истечении 30 с получают очки.
   - Регрессии (5/5): `Random Match` включает все три мини-игры; состав и общий счёт сохраняются; матч завершается корректно; возврат в главное меню работает; нет вылетов и критических ошибок.
-- **Исправление и проверки Windows v6.1:** `RatRaceEditor Win64 Development` собран (0 ошибок). Полный набор UE Automation `RatRace` пройден **50/50** (19 без предупреждений, 31 с предупреждениями, 0 провалов; отчёт `C:\Users\Lenovo\RatRaceTools\Reports\Issue22-v6.1-Automation-20261221-124939`). Сохранены все 49 прежних тестов и добавлен `RatRace.TugOfWar.MenuCardIntegrationAndDirectLaunch`.
-- **Упаковка Windows v6.1:** `Scripts/PackageWindowsDemo.ps1` успешно выполнил Build, Cook, Stage, Pak/IoStore и Archive (`ExitCode=0`) в `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v6.1`. Дымовой запуск упакованного `RatRace.exe` прошёл 4/4 (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, 0 ошибок медиа и фатальных ошибок; журналы в `C:\Users\Lenovo\RatRaceTools\Reports\Issue22-Smoke-v6.1`).
+- **Исправление и проверки Windows v6.1:** `RatRaceEditor Win64 Development` собран (0 ошибок). Полный набор UE Automation `RatRace` пройден **50/50** (19 без предупреждений, 31 с предупреждениями, 0 провалов; отчёт `<ToolsDir>\Reports\Issue22-v6.1-Automation-20261221-124939`). Сохранены все 49 прежних тестов и добавлен `RatRace.TugOfWar.MenuCardIntegrationAndDirectLaunch`.
+- **Упаковка Windows v6.1:** `Scripts/PackageWindowsDemo.ps1` успешно выполнил Build, Cook, Stage, Pak/IoStore и Archive (`ExitCode=0`) в `<ToolsDir>\Builds\WindowsDemo-Development-v6.1`. Дымовой запуск упакованного `RatRace.exe` прошёл 4/4 (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, 0 ошибок медиа и фатальных ошибок; журналы в `<ToolsDir>\Reports\Issue22-Smoke-v6.1`).
 
 ### Оставшиеся ручные проверки
 
@@ -118,15 +135,15 @@
 После сборки `RatRaceEditor Win64 Development` выберите ветку `RatRace` в окне Test Automation редактора или запустите `UnrealEditor-Cmd.exe` из PowerShell. Укажите внешний каталог для отчёта и журнала.
 
 ```powershell
-$report = Join-Path 'C:\Users\Lenovo\RatRaceTools\Reports' ("ManualAutomation-" + (Get-Date -Format yyyyMMdd-HHmmss))
-$null = New-Item -ItemType Directory -Path $report
+$report = Join-Path $PWD ("Saved\AutomationReports\ManualAutomation-" + (Get-Date -Format yyyyMMdd-HHmmss))
+$null = New-Item -ItemType Directory -Path $report -Force
 $options = @(
     "$PWD\RatRace.uproject", '/Engine/Maps/Entry', '-unattended', '-nullrhi', '-nosound', '-nop4',
     '-ddc=InstalledNoZenLocalFallback',
     '-ExecCmds=Automation RunTests RatRace', '-TestExit=Automation Test Queue Empty',
     "-ReportExportPath=$report", "-abslog=$(Join-Path $report 'Unreal.log')"
 )
-& 'C:\Program Files\Epic Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' @options
+& "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" @options
 ```
 
 Для отдельной группы подставьте `RatRace.Logic`, `RatRace.World.Match` или `RatRace.World.Tail`. Фильтры можно объединить знаком `+`. Проверяйте число выполненных тестов и результаты по каждому имени в `index.json`. Отсутствие результатов означает, что проверка не состоялась.

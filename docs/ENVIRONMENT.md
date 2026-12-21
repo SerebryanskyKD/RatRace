@@ -1,13 +1,21 @@
 # Среда разработки
 
-Проверено 16 декабря 2026 года на этой рабочей станции.
+Проверено 16 декабря 2026 года (историческая ревизия) и обновлено 21 декабря 2026 года (`v0.1.0-alpha.3`, Windows v8).
+
+## Актуальное обновление (21 декабря 2026 года)
+
+- Последний опубликованный релиз: [`v0.1.0-alpha.3`](https://github.com/SerebryanskyKD/RatRace/releases/tag/v0.1.0-alpha.3) (PR [#30](https://github.com/SerebryanskyKD/RatRace/pull/30), `dev` `3da06a5`, `main` `719d1fb`).
+- `Config/DefaultEngine.ini` переведён в v7/v8 на оптимизированный DX12-профиль под Radeon 780M: `r.AntiAliasingMethod=1` (FXAA), отключены Lumen GI/Reflections, Ray Tracing, Mesh Distance Fields, Substrate, VSM, SkinCache и Motion Blur; 2-каскадный CSM и однократный захват `ASkyLight`. Подробнее: [PERFORMANCE.md](PERFORMANCE.md) и [BUILD.md](BUILD.md).
+- `GameInstanceClass=/Script/RatRace.CoopGameInstance`, `MapsToCook` содержит 4 карты (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`).
+
+## Историческая проверка (16 декабря 2026 года)
 
 ## Проект и ветка
 
 - Проект: `RatRace`, Unreal Engine Project Association `5.7`.
 - Рабочая ветка: `dev`.
 - Последний локальный коммит на момент обследования: `9db6504 Integrate round scoring`.
-- Корень: `C:\Users\Lenovo\Documents\GitHub\RatRace`.
+- Корень: `<RepoRoot>` (переносимый путь).
 - Процессор, графика и память по предоставленной конфигурации: AMD Ryzen 7 8845H, AMD Radeon 780M, 32 ГБ ОЗУ.
 - `Source/RatRace/RatRace.Build.cs` подключает `Core`, `CoreUObject`, `Engine`, `InputCore`, `EnhancedInput` и, для Editor, `ApplicationCore`, `Slate`, `SlateCore`.
 - В `.uproject` включены EnhancedInput и встроенный ModelingToolsEditorMode. Другие сторонние плагины проектом не заявлены.

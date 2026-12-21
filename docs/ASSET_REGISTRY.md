@@ -9,6 +9,7 @@
 | `Content/UI/Maps/L_MainMenu.umap` | Карта меню; `GameModeBase`, `BP_MainMenuBootstrap`, фоновое видео `RatRaceMenuBackground.mp4` и локальное лобби подтверждены. |
 | `Content/coop/maps/L_RatRace.umap` | Игровая карта мини-игры «Кошачьи лапы» (`ARatRaceGameMode`, процедурная арена `ARatRaceArenaBuilder`). |
 | `Content/coop/maps/L_PlagueRat.umap` | Игровая карта мини-игры «Чумная крыса» (`ARatRacePlagueMode`, процедурная арена с отдельной палитрой и случайными точками спавна). |
+| `Content/coop/maps/L_TugOfWar.umap` | Игровая карта мини-игры «Перетягивание каната» (`ARatRaceTugMode`, процедурная арена `ARatRaceTugArena` с 3-секционными платформами и канатом; задана через `GameModeMapPrefixes` в `DefaultEngine.ini`). |
 | `Content/coop/maps/L_CoopTest.umap` | Тестовая карта; состав акторов не просмотрен. |
 | `Content/coop/maps/MainMap.umap` | Дополнительная карта; назначение не подтверждено. |
 
@@ -17,7 +18,7 @@
 | Файлы | Назначение по имени |
 |---|---|
 | `Content/UI/Blueprints/BP_MainMenuBootstrap.uasset` | Запуск и настройка меню. Граф узлов не проверен. |
-| `Content/UI/Blueprints/WBP_MainMenu.uasset` | Главное меню. Вёрстка и привязки не проверены. |
+| `Content/UI/Blueprints/WBP_MainMenu.uasset` | Главное меню; активны карточки 1–3 (`Cat Paws`, `Plague Rat`, `Tug of War`), карточки 4–5 остаются заблокированными заглушками. |
 | `Content/UI/Blueprints/WBP_MiniGameCard.uasset` | Карточка мини-игры. Применение не подтверждено. |
 | `Content/UI/Blueprints/WBP_PlayerJoinedToast.uasset` | Уведомление о подключении игрока. Поведение не проверено. |
 | `Content/coop/Blueprints/BP_Character.uasset` | Игровой персонаж; зависимость от C++ и актуальность не проверены. |
@@ -37,7 +38,7 @@
 
 | Файлы | Доступные сведения |
 |---|---|
-| `Content/Movies/RatRaceMenuBackground.mp4` | Видео меню, 10.9 MB. Изображение и звук не просмотрены. |
+| `Content/Movies/RatRaceMenuBackground.mp4` | Видео меню, 10.9 MB. Включено как NonUFS; воспроизведение подтверждено в Windows v2–v8. |
 | `Content/UI/Audio/SM_MenuSettings.uasset` | Аудиоресурс; тип и настройки проверить в редакторе. |
 | `Content/UI/Audio/SW_UI_Click_PCM.uasset`, `SW_UI_Click_Ready.uasset`, `SW_UI_Click_Replacement.uasset`, `SW_UI_Click_Valid.uasset` | Ресурсы с именами звуков UI; привязки и звучание не проверены. |
 | `Content/UI/Audio/d932363d-cd06-4287-91db-74f7d4454412.uasset` | Тип актива по имени файла не установлен; размер 20.2 MB. |
