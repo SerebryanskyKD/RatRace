@@ -36,6 +36,11 @@ void ARatRaceHUD::BeginPlay()
 void ARatRaceHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (!IsPrimaryLocalPlayerHUD())
+	{
+		return;
+	}
+
 	const UWorld* World = GetWorld();
 	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
 	if (bSuppressHudMount || !GameMode || GameMode->IsReturningToMainMenu())

@@ -31,11 +31,13 @@ ARatRaceCatPawsHazard::ARatRaceCatPawsHazard()
 	WarningMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WarningMesh"));
 	WarningMesh->SetupAttachment(SceneRoot);
 	WarningMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WarningMesh->SetCastShadow(false);
 	WarningMesh->SetVisibility(false);
 
 	ImpactMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ImpactMesh"));
 	ImpactMesh->SetupAttachment(SceneRoot);
 	ImpactMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ImpactMesh->SetCastShadow(false);
 	ImpactMesh->SetVisibility(false);
 
 	Hitbox = CreateDefaultSubobject<UBoxComponent>(TEXT("Hitbox"));

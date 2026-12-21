@@ -222,6 +222,9 @@ void ARatRaceArenaBuilder::SpawnLightsIfMissing()
 		{
 			SunLight->SetMobility(EComponentMobility::Movable);
 			SunLight->bAtmosphereSunLight = true;
+			// Fit CSM tightly around the compact party arena to cut shadow pass cost while keeping crisp shadows.
+			SunLight->DynamicShadowDistanceMovableLight = 4500.f;
+			SunLight->DynamicShadowCascades = 2;
 		}
 		Sun->FinishSpawning(SunTransform);
 	}
@@ -238,9 +241,13 @@ void ARatRaceArenaBuilder::SpawnLightsIfMissing()
 		if (USkyLightComponent* SkyLight = Sky->GetLightComponent())
 		{
 			SkyLight->SetMobility(EComponentMobility::Movable);
-			// Real-time capture works with a movable sky light and no baked cubemap.
-			SkyLight->bRealTimeCapture = true;
+			// The sky never changes mid-match; capture once on spawn instead of re-capturing every frame.
+			SkyLight->bRealTimeCapture = false;
 		}
 		Sky->FinishSpawning(FTransform::Identity);
+		if (USkyLightComponent* SkyLight = Sky->GetLightComponent())
+		{
+			SkyLight->RecaptureSky();
+		}
 	}
 }

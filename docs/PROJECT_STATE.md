@@ -1,6 +1,6 @@
 # Состояние проекта
 
-Срез на 21 декабря 2026 года. Основано на локальных исходниках, проектных настройках, автоматических тестах UE Automation (50/50), диагностике упакованных Windows-сборок и результатах ручного тестирования в Unreal Editor 5.7.4 и standalone Windows x64 Development. Владелец принял сборку Windows v5 с двумя мини-играми и случайной ротацией (#21) и повторно принял сборку Windows v6.1 с третьей мини-игрой `Tug of War` (#22, 15/15).
+Срез на 21 декабря 2026 года. Основано на локальных исходниках, проектных настройках, автоматических тестах UE Automation (51/51), инструментальном профилировании packaged DX12-сборок на AMD Ryzen 7 8845H / Radeon 780M и результатах ручного тестирования в Unreal Editor 5.7.4 и standalone Windows x64 Development. Владелец принял Windows v5 (#21) и Windows v6.1 (#22, 15/15); подготовлена оптимизированная финальная демо-сборка Windows v7 для `v0.1.0-alpha.2`.
 
 ## Концепция и дизайн-документ
 
@@ -84,18 +84,21 @@
 
 ## Не проверено вручную (`ManualPending`)
 
+- Визуальная и краткая интерактивная проверка оптимизированной сборки Windows v7 после изменения графического профиля DX12 (освещение, тени, читаемость телеграфов/QTE, видео меню при 1920×1080).
 - Физические геймпады (у владельца проекта отсутствуют физические устройства; отслеживаются в #5 и #20).
 - Отдельное подтверждение оглушения и защиты от мгновенного обратного укуса в `Plague Rat` (#23).
 - Прямой запуск `L_RatRace` и `L_PlagueRat` в PIE.
-- Прочие карты (`L_CoopTest`, `MainMap`), устаревшие Blueprint-ассеты и инструментальное профилирование на Radeon 780M (#14, #25).
+- Прочие карты (`L_CoopTest`, `MainMap`), устаревшие Blueprint-ассеты (#14).
 
-## Tug of War и Random Match в Windows v6.1
+## Профилирование и оптимизация Windows v7 (Radeon 780M, Ref #25)
 
-- `ARatRaceTugMode` использует цикл раунда, состав, очки, паузу и HUD базового `ARatRaceGameMode`. `ARatRaceTugArena` строит на `L_TugOfWar` отдельные платформы для 2–4 игроков, общий канат и одну камеру. Каждый участник играет за себя и сохраняет свой цвет.
-- Секции отсчитываются от центра. Первая падает на 10-й секунде, вторая на 20-й, третья остаётся. Успех QTE сдвигает игрока наружу, ошибка или пропуск — к центру. Вход в пустоту ведёт к выбыванию.
-- В Windows v6.1 исправлена недоступность третьей карточки: в `WBP_MainMenu` для `Card_MiniGame03` сохранён `LevelMapPath = /Game/coop/maps/L_TugOfWar`, а `URatRaceLobbySubsystem` синхронизирует `CardButton->SetIsEnabled(bAvailable)` с доступностью карточки. Прямой запуск `Tug of War` не включает `Random Match`; в трёхраундовом `Random Match` `FRatRaceShuffleBag` по-прежнему включает все три арены.
+- Проведены воспроизводимые замеры packaged DX12 (`CsvProfile -csvGpuStats`, 1920×1080, 1600×900, 1280×720, 2 и 4 игрока, AMD Ryzen 7 8845H / Radeon 780M, Windows 11, Balanced, от батареи) до (v6.1) и после (v7) оптимизации; подробный отчёт сохранён в `C:\Users\Lenovo\RatRaceTools\Reports\Issue25-PerfAndAlpha2-Report.md`.
+- В v6.1 арены при 1920×1080 упирались в GPU (**25.3–38.3 FPS**, `GPU 21.8–35.2 ms`, RAM ~2.0–2.1 ГБ) из-за активных по умолчанию Epic TSR (`8.4–9.9 ms`), Lumen GI/Reflections, Hardware Ray Tracing, Virtual Shadow Maps, Substrate, Motion Blur и ежекадрового `SkyLight->bRealTimeCapture`.
+- В v7 отключены неиспользуемые Ray Tracing, Lumen GI/Reflections, Mesh Distance Fields, Substrate, VSM и Motion Blur; TSR заменён на FXAA (`0.19–0.31 ms`), `ASkyLight` переведён на однократный `RecaptureSky()`, каскады CSM сжаты до 2 (`4500 uu`), отключён тик HUD у вторичных игроков и тени на плоских индикаторах/телеграфах.
+- Итог v7 при 1920×1080: **~60.0 FPS** на всех четырёх картах (`GPU 5.0–7.6 ms`, ускорение GPU в 3.5–5×, 0 длительных кадров >33.3 мс, RAM снижена до **1.09–1.37 ГБ** на аренах, контейнер IoStore уменьшился с 268.2 до 212.8 МиБ); при 1280×720 без ограничения — **168.9 FPS** (`1% Low 105.2 FPS`, `GPU 4.2 ms`).
 
 ## Сборка и автоматические тесты
 
-- **Изменения Windows v6.1.** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны на UE 5.7.4. Полный набор `RatRace` прошёл **50/50** (все 49 прежних и 1 новый тест `RatRace.TugOfWar.MenuCardIntegrationAndDirectLaunch`, плюс усиленные проверки падения второй секции на 20 с, сохранения третьей секции, таймаута 30 с и нулевых очков при одновременном выбытии всех игроков). Упаковка `Scripts/PackageWindowsDemo.ps1` завершилась успешно (`ExitCode=0`) в `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v6.1`. Дымовой запуск упакованного `RatRace.exe` прошёл 4/4 (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, 0 ошибок медиа/фатальных ошибок).
-- **Принятая Windows v5 (`97bacef`).** Сборка и упаковка прошли. Пройдены 45/45 UE Automation и дымовая загрузка `L_MainMenu`, `L_RatRace` и `L_PlagueRat` со штатным выходом.
+- **Финальная демо-сборка Windows v7.** `RatRaceEditor Win64 Development` и `RatRace Win64 Development` собраны на UE 5.7.4 (0 ошибок). Полный набор `RatRace` прошёл **51/51** (50 прежних + `RatRace.Performance.Radeon780MProfileAndCleanup`; отчёт `C:\Users\Lenovo\RatRaceTools\Reports\Issue25-v7-Automation-20261221-132729`). Упаковка `Scripts/PackageWindowsDemo.ps1` завершилась успешно (`ExitCode=0`) в `C:\Users\Lenovo\RatRaceTools\Builds\WindowsDemo-Development-v7\RatRace.exe`. Дымовой запуск packaged DX12 прошёл **4/4** (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`, `ExitCode=0`, 0 фатальных/медиа-ошибок).
+- **Принятая Windows v6.1 (`dc0a914`).** Собрана, 50/50 UE Automation, 4/4 дымовых запуска, повторная ручная приёмка владельцем 15/15 (0 провалов).
+- **Принятая Windows v5 (`97bacef`).** Собрана, 45/45 UE Automation, ручная приёмка 28/28.

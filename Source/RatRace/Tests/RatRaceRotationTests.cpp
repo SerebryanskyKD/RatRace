@@ -15,13 +15,17 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "CoreGlobals.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/SkyLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -30,6 +34,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Slate/SGameLayerManager.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SOverlay.h"
@@ -1373,6 +1379,85 @@ bool FRatRaceTugMenuCardDirectLaunchTest::RunTest(const FString& Parameters)
 
 	Lobby->DetachFromMainMenu();
 	MenuWidget->RemoveFromParent();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRacePerformanceProfileAndCleanupTest,
+	"RatRace.Performance.Radeon780MProfileAndCleanup",
+	RotationTestFlags)
+
+bool FRatRacePerformanceProfileAndCleanupTest::RunTest(const FString& Parameters)
+{
+	// 1. Verify Radeon 780M graphics profile settings in Config/DefaultEngine.ini.
+	const FString EngineIniPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Config/DefaultEngine.ini"));
+	FString EngineIniContent;
+	if (!TestTrue(TEXT("Config/DefaultEngine.ini loads"), FFileHelper::LoadFileToString(EngineIniContent, *EngineIniPath)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Ray tracing disabled for iGPU budget"), EngineIniContent.Contains(TEXT("r.RayTracing=False")));
+	TestTrue(TEXT("Lumen GI disabled for stylized matte arenas"), EngineIniContent.Contains(TEXT("r.DynamicGlobalIlluminationMethod=0")));
+	TestTrue(TEXT("Lumen reflections disabled"), EngineIniContent.Contains(TEXT("r.ReflectionMethod=0")));
+	TestTrue(TEXT("Virtual shadow maps disabled in favor of CSM"), EngineIniContent.Contains(TEXT("r.Shadow.Virtual.Enable=0")));
+	TestTrue(TEXT("FXAA configured instead of heavy TSR"), EngineIniContent.Contains(TEXT("r.AntiAliasingMethod=1")));
+	TestTrue(TEXT("Motion blur disabled for fixed top-down camera"), EngineIniContent.Contains(TEXT("r.DefaultFeature.MotionBlur=False")));
+
+	// 2. Verify arena lighting optimizations and single-HUD mounting on 4-player arena.
+	FRatRaceRotationTestSession Session;
+	if (!Session.StartMenuWorld(*this) || !Session.JoinAndReadyPlayers(*this, 4))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Confirm 4-player roster"), Session.GameInstance->ConfirmLobbyRoster());
+	if (!Session.TransitionToWorldPreservingViewport(*this, ARatRaceGameMode::StaticClass()))
+	{
+		return false;
+	}
+
+	int32 DirectionalLightCount = 0;
+	for (TActorIterator<ADirectionalLight> It(Session.CurrentWorld); It; ++It)
+	{
+		++DirectionalLightCount;
+		const UDirectionalLightComponent* Comp = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+		if (TestNotNull(TEXT("DirectionalLight component valid"), Comp))
+		{
+			TestEqual(TEXT("DirectionalLight uses 2 shadow cascades"), Comp->DynamicShadowCascades, 2);
+		}
+	}
+	TestEqual(TEXT("One DirectionalLight spawned"), DirectionalLightCount, 1);
+
+	int32 SkyLightCount = 0;
+	for (TActorIterator<ASkyLight> It(Session.CurrentWorld); It; ++It)
+	{
+		++SkyLightCount;
+		const USkyLightComponent* Comp = It->GetLightComponent();
+		if (TestNotNull(TEXT("SkyLight component valid"), Comp))
+		{
+			TestFalse(TEXT("SkyLight disables per-frame real-time capture"), Comp->bRealTimeCapture);
+		}
+	}
+	TestEqual(TEXT("One SkyLight spawned"), SkyLightCount, 1);
+
+	int32 MountedHudCount = 0;
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		ARatRacePlayerController* PC = Session.GetPlayer(Index);
+		ARatRaceHUD* Hud = PC ? Cast<ARatRaceHUD>(PC->GetHUD()) : nullptr;
+		if (TestNotNull(TEXT("Player HUD valid"), Hud))
+		{
+			if (Hud->IsHudWidgetMounted())
+			{
+				++MountedHudCount;
+			}
+		}
+	}
+	TestEqual(TEXT("Exactly one Slate HUD mounted across 4 local players"), MountedHudCount, 1);
+
+	// 3. Repeated menu -> arena -> menu reset leaves clean state with 1 local player and no leaked rotation.
+	Session.GameInstance->ResetLobbyForMainMenu();
+	TestEqual(TEXT("Menu reset leaves 1 local player"), Session.GameInstance->GetJoinedPlayerCount(), 1);
+	TestFalse(TEXT("Menu reset leaves Random Match inactive"), Session.GameInstance->IsRandomMatchActive());
 	return true;
 }
 
