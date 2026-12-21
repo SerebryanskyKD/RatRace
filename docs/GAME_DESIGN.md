@@ -240,7 +240,7 @@ Random Match (`RatRaceRotation.h/.cpp` + `UCoopGameInstance`) automatically rota
 - Stores match state in `UCoopGameInstance` (`FRatRaceRotationMatchState`) so roster, player colors, current round, and cumulative scores survive `OpenLevel` map transitions.
 - Direct card selection clears Random Match mode so single-mode matches stay on the chosen arena.
 
-See [Random Match in Wiki](https://github.com/SerebryanskyKD/RatRace/wiki/Random-Match) and [Technical Architecture](ARCHITECTURE.md) for the full map-travel diagram.
+See [Random Match in Wiki](https://github.com/SerebryanskyKD/RatRace/wiki/%D0%A1%D0%BB%D1%83%D1%87%D0%B0%D0%B9%D0%BD%D1%8B%D0%B9-%D0%BC%D0%B0%D1%82%D1%87) and [Technical Architecture](ARCHITECTURE.md) for the full map-travel diagram.
 
 ---
 

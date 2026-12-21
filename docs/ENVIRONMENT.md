@@ -4,11 +4,11 @@
 
 ## Актуальное обновление (21 декабря 2026 года)
 
-- Последний опубликованный релиз: [`v0.1.0-alpha.3`](https://github.com/SerebryanskyKD/RatRace/releases/tag/v0.1.0-alpha.3) (PR [#30](https://github.com/SerebryanskyKD/RatRace/pull/30), `dev` `3da06a5`, `main` `719d1fb`).
+- Последний опубликованный игровой релиз: [`v0.1.0-alpha.3`](https://github.com/SerebryanskyKD/RatRace/releases/tag/v0.1.0-alpha.3) (PR [#30](https://github.com/SerebryanskyKD/RatRace/pull/30), тег на `719d1fb`, реализация `3da06a5`); документация обновлена в PR [#31](https://github.com/SerebryanskyKD/RatRace/pull/31) (`dev` `1288d52`, `main` `efa1d5e`).
 - `Config/DefaultEngine.ini` переведён в v7/v8 на оптимизированный DX12-профиль под Radeon 780M: `r.AntiAliasingMethod=1` (FXAA), отключены Lumen GI/Reflections, Ray Tracing, Mesh Distance Fields, Substrate, VSM, SkinCache и Motion Blur; 2-каскадный CSM и однократный захват `ASkyLight`. Подробнее: [PERFORMANCE.md](PERFORMANCE.md) и [BUILD.md](BUILD.md).
 - `GameInstanceClass=/Script/RatRace.CoopGameInstance`, `MapsToCook` содержит 4 карты (`L_MainMenu`, `L_RatRace`, `L_PlagueRat`, `L_TugOfWar`).
 
-## Историческая проверка (16 декабря 2026 года)
+## Историческая проверка (фактическая дата 16 декабря 2026 года; коммиты `1a03fd8` / `1fbc4f6`, опубликованная дата 2026-11-29)
 
 ## Проект и ветка
 
