@@ -407,9 +407,22 @@ void URatRaceLobbySubsystem::BindMiniGameCards()
 		FMiniGameCardBinding Binding;
 		Binding.CardWidget = CardWidget;
 
-		if (const FStrProperty* LevelMapProp = FindFProperty<FStrProperty>(CardWidget->GetClass(), TEXT("LevelMapPath")))
+		FStrProperty* LevelMapProp = FindFProperty<FStrProperty>(CardWidget->GetClass(), TEXT("LevelMapPath"));
+		if (LevelMapProp)
 		{
 			Binding.LevelMapPath = LevelMapProp->GetPropertyValue_InContainer(CardWidget).TrimStartAndEnd();
+		}
+		if (CardWidget->GetFName() == TEXT("Card_MiniGame03"))
+		{
+			const FRatRaceMiniGameDef* TugOfWar = RatRaceMiniGames::FindById(RatRaceMiniGames::GetCatalog(), RatRaceMiniGames::TugOfWarId());
+			if (TugOfWar && TugOfWar->bEnabled && UCoopGameInstance::IsValidMapPackagePath(TugOfWar->MapPath))
+			{
+				Binding.LevelMapPath = TugOfWar->MapPath;
+				if (LevelMapProp)
+				{
+					LevelMapProp->SetPropertyValue_InContainer(CardWidget, Binding.LevelMapPath);
+				}
+			}
 		}
 
 		Binding.DisplayTitle = RatRaceLobbyUI::DeriveCardTitle(CardWidget, Binding.LevelMapPath, Index);
@@ -435,6 +448,7 @@ void URatRaceLobbySubsystem::BindMiniGameCards()
 			Binding.CardButton = Cast<UButton>(CardWidget->WidgetTree->FindWidget(TEXT("CardButton")));
 			if (UButton* Button = Binding.CardButton.Get())
 			{
+				Button->SetIsEnabled(!Binding.LevelMapPath.IsEmpty());
 				// Replace raw immediate OpenLevel with lobby selection so match start respects lobby readiness.
 				Button->OnClicked.Clear();
 				URatRaceLobbyActionRelay* Relay = CreateRelay(ERatRaceLobbyButtonAction::SelectMiniGameCard, MiniGameCards.Num());
@@ -961,7 +975,7 @@ void URatRaceLobbySubsystem::RefreshLobbyUI()
 		FText RulesToShow;
 		if (bRandomMatchSelected)
 		{
-			RulesToShow = FText::FromString(TEXT("Rules: Each round selects a random mini-game (Cat Paws, Plague Rat) without immediate repeats. Scores carry across all rounds."));
+			RulesToShow = FText::FromString(TEXT("Rules: Draw a random mini-game each round. Each available game plays once before repeats. Scores carry across all rounds."));
 		}
 		else if (MiniGameCards.IsValidIndex(SelectedCardIndex) && !MiniGameCards[SelectedCardIndex].RulesSummary.IsEmpty())
 		{
@@ -1124,6 +1138,11 @@ void URatRaceLobbySubsystem::RefreshMiniGameCardVisuals()
 			CardWidget->SetColorAndOpacity(Tint);
 		}
 
+		if (UButton* Button = Binding.CardButton.Get())
+		{
+			Button->SetIsEnabled(bAvailable);
+		}
+
 		if (UTextBlock* TitleBlock = Binding.CardTitleText.Get())
 		{
 			if (bAvailable && !Binding.DisplayTitle.IsEmpty())
@@ -1213,7 +1232,7 @@ bool URatRaceLobbySubsystem::SelectMiniGameCard(int32 CardIndex)
 
 	if (Binding.LevelMapPath.IsEmpty() || !CoopGI->SetSelectedMiniGame(Binding.LevelMapPath, Binding.DisplayTitle))
 	{
-		TransientNoticeText = FText::FromString(TEXT("This mini-game is not available yet — select Cat Paws or Plague Rat"));
+		TransientNoticeText = FText::FromString(TEXT("This mini-game is not available yet — select Cat Paws, Plague Rat, or Tug of War"));
 		RefreshLobbyUI();
 		return false;
 	}
@@ -1471,6 +1490,16 @@ UButton* URatRaceLobbySubsystem::GetReadyButton(int32 SlotIndex) const
 UButton* URatRaceLobbySubsystem::GetLeaveButton(int32 SlotIndex) const
 {
 	return LobbySlots.IsValidIndex(SlotIndex) ? LobbySlots[SlotIndex].LeaveButton.Get() : nullptr;
+}
+
+UButton* URatRaceLobbySubsystem::GetMiniGameCardButton(int32 CardIndex) const
+{
+	return MiniGameCards.IsValidIndex(CardIndex) ? MiniGameCards[CardIndex].CardButton.Get() : nullptr;
+}
+
+UTextBlock* URatRaceLobbySubsystem::GetMiniGameCardTitleTextBlock(int32 CardIndex) const
+{
+	return MiniGameCards.IsValidIndex(CardIndex) ? MiniGameCards[CardIndex].CardTitleText.Get() : nullptr;
 }
 
 FText URatRaceLobbySubsystem::GetMiniGameCardTitle(int32 CardIndex) const

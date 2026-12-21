@@ -10,11 +10,14 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Character.h"
 #include "InputAction.h"
+#include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "InputTriggers.h"
 #include "RatRaceCharacter.h"
 #include "RatRaceGameMode.h"
 #include "RatRaceTailComponent.h"
+#include "RatRaceTugMode.h"
 #include "Widgets/SViewport.h"
 
 ARatRacePlayerController::ARatRacePlayerController()
@@ -44,6 +47,20 @@ void ARatRacePlayerController::ReceivedPlayer()
 	// ULocalPlayer, so the mapping context can only be added once the player arrives.
 	AddMappingContext();
 	RestoreGameplayInputMode();
+}
+
+bool ARatRacePlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// An OS repeat can restore a held key after the pause menu flushes input.
+	if (TugMappingContext && (Params.Event == IE_Repeat || Params.Event == IE_DoubleClick)
+		&& TugMappingContext->GetMappings().ContainsByPredicate([&Params](const FEnhancedActionKeyMapping& Mapping)
+		{
+			return Mapping.Key == Params.Key;
+		}))
+	{
+		return true;
+	}
+	return Super::InputKey(Params);
 }
 
 void ARatRacePlayerController::RestoreGameplayInputMode()
@@ -131,10 +148,23 @@ void ARatRacePlayerController::CleanupGameplayInput()
 			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 			{
 				Subsystem->RemoveMappingContext(MappingContext);
+				if (TugMappingContext)
+				{
+					Subsystem->RemoveMappingContext(TugMappingContext);
+				}
 			}
 		}
 	}
 
+	if (UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
+	{
+		for (uint32 Handle : TugBindingHandles)
+		{
+			EnhancedInput->RemoveBindingByHandle(Handle);
+		}
+	}
+	TugBindingHandles.Reset();
+	TugMappingContext = nullptr;
 	RegisteredLocalPlayer.Reset();
 	bConsumeCurrentInteractHold = false;
 	ResetIgnoreMoveInput();
@@ -351,6 +381,7 @@ void ARatRacePlayerController::SetupInputComponent()
 	EnhancedInput->BindAction(GrabAction, ETriggerEvent::Completed, this, &ARatRacePlayerController::HandleGrabCompleted);
 	EnhancedInput->BindAction(ReturnToMenuAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandleReturnToMenuStarted);
 	EnhancedInput->BindAction(PauseAction, ETriggerEvent::Started, this, &ARatRacePlayerController::HandlePauseStarted);
+	AddTugInput();
 }
 
 void ARatRacePlayerController::CreateInputActions()
@@ -438,6 +469,54 @@ void ARatRacePlayerController::AddMappingContext()
 		Subsystem->AddMappingContext(MappingContext, 0);
 	}
 	RegisteredLocalPlayer = LocalPlayer;
+	AddTugInput();
+}
+
+void ARatRacePlayerController::AddTugInput()
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent);
+	if (TugMappingContext || !LocalPlayer || !Input || !GetWorld()->GetAuthGameMode<ARatRaceTugMode>())
+	{
+		return;
+	}
+	UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer);
+	if (!Subsystem)
+	{
+		return;
+	}
+	TugMappingContext = NewObject<UInputMappingContext>(this);
+	const int32 LastRow = LocalPlayer->GetLocalPlayerIndex() == 0 ? 3 : INDEX_NONE;
+	for (int32 PlayerIndex = INDEX_NONE; PlayerIndex <= LastRow; ++PlayerIndex)
+	{
+		for (int32 Cue = 0; Cue < ARatRaceTugMode::CueCount; ++Cue)
+		{
+			UInputAction* Action = NewObject<UInputAction>(TugMappingContext);
+			Action->bConsumeInput = false;
+			Action->Triggers.Add(NewObject<UInputTriggerPressed>(Action));
+			TugMappingContext->MapKey(Action, ARatRaceTugMode::GetCueKey(PlayerIndex, Cue));
+			TugBindingHandles.Add(Input->BindAction(Action, ETriggerEvent::Triggered, this,
+				&ARatRacePlayerController::HandleTugCue, PlayerIndex, Cue).GetHandle());
+		}
+	}
+	FModifyContextOptions Options;
+	Options.bForceImmediately = true;
+	Subsystem->AddMappingContext(TugMappingContext, 1, Options);
+}
+
+bool ARatRacePlayerController::HasTugMappings() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer) : nullptr;
+	return Subsystem && TugMappingContext && Subsystem->HasMappingContext(TugMappingContext);
+}
+
+void ARatRacePlayerController::HandleTugCue(int32 KeyboardPlayerIndex, int32 CueIndex)
+{
+	if (ARatRaceTugMode* Mode = GetWorld()->GetAuthGameMode<ARatRaceTugMode>())
+	{
+		Mode->SubmitCue(this, KeyboardPlayerIndex, CueIndex);
+	}
 }
 
 void ARatRacePlayerController::ViewArenaCamera()

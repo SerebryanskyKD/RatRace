@@ -25,6 +25,7 @@ namespace RatRaceMiniGames
 {
 	RATRACE_API FName CatPawsId();
 	RATRACE_API FName PlagueRatId();
+	RATRACE_API FName TugOfWarId();
 
 	/** Playable mini-games. A new mini-game becomes part of Random Match by adding one entry here. */
 	RATRACE_API const TArray<FRatRaceMiniGameDef>& GetCatalog();

@@ -458,7 +458,7 @@ FText UCoopGameInstance::GetLobbyStartBlockedReason() const
 {
     if (!bRandomMatchModeSelected && !HasValidSelectedMiniGame())
     {
-        return FText::FromString(TEXT("Select an available mini-game (Cat Paws or Plague Rat)"));
+        return FText::FromString(TEXT("Select an available mini-game (Cat Paws, Plague Rat, or Tug of War)"));
     }
 
     if (bRandomMatchModeSelected && GetRandomMatchPool(GetJoinedPlayerCount()).IsEmpty())

@@ -103,6 +103,8 @@ public:
 	UTextBlock* GetStatusTextBlock() const { return LobbyStatusText.Get(); }
 	UTextBlock* GetSelectedMiniGameTextBlock() const { return SelectedMiniGameText.Get(); }
 	UTextBlock* GetSelectedMiniGameRulesTextBlock() const { return SelectedMiniGameRulesText.Get(); }
+	UButton* GetMiniGameCardButton(int32 CardIndex) const;
+	UTextBlock* GetMiniGameCardTitleTextBlock(int32 CardIndex) const;
 	FText GetMiniGameCardTitle(int32 CardIndex) const;
 	FText GetMiniGameCardRules(int32 CardIndex) const;
 	FString GetMiniGameCardMapPath(int32 CardIndex) const;

@@ -14,6 +14,11 @@ namespace RatRaceMiniGames
 		return FName(TEXT("PlagueRat"));
 	}
 
+	FName TugOfWarId()
+	{
+		return FName(TEXT("TugOfWar"));
+	}
+
 	const TArray<FRatRaceMiniGameDef>& GetCatalog()
 	{
 		static const TArray<FRatRaceMiniGameDef> Catalog = []()
@@ -31,6 +36,12 @@ namespace RatRaceMiniGames
 			PlagueRat.Title = FText::FromString(TEXT("Plague Rat"));
 			PlagueRat.LobbyRules = FText::FromString(TEXT("Rules: One rat starts plagued. Bite another rat (E / RT) to pass it on. Whoever is plagued at 0s loses; healthy rats earn 1 point."));
 			PlagueRat.MapPath = TEXT("/Game/coop/maps/L_PlagueRat");
+
+			FRatRaceMiniGameDef& TugOfWar = Entries.AddDefaulted_GetRef();
+			TugOfWar.Id = TugOfWarId();
+			TugOfWar.Title = FText::FromString(TEXT("Tug of War"));
+			TugOfWar.LobbyRules = FText::FromString(TEXT("Rules: Hit your prompts to move outward. The two inner sections fall. Survive to earn 1 point."));
+			TugOfWar.MapPath = TEXT("/Game/coop/maps/L_TugOfWar");
 
 			return Entries;
 		}();

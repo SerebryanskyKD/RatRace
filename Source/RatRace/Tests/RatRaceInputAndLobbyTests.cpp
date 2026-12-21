@@ -530,7 +530,8 @@ bool FRatRaceMainMenuLobbyIntegrationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Switching back to Cat Paws card 1 succeeds"), LobbySubsystem->SelectMiniGameCard(0));
 	TestEqual(TEXT("GameInstance selected map switches back to L_RatRace"),
 		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_RatRace")));
-	TestFalse(TEXT("Selecting unimplemented card 3 fails cleanly"), LobbySubsystem->SelectMiniGameCard(2));
+	TestFalse(TEXT("Selecting unimplemented card 4 fails cleanly"), LobbySubsystem->SelectMiniGameCard(3));
+	TestFalse(TEXT("Selecting unimplemented card 5 fails cleanly"), LobbySubsystem->SelectMiniGameCard(4));
 	TestEqual(TEXT("Cat Paws remains selected after clicking unimplemented card"),
 		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_RatRace")));
 

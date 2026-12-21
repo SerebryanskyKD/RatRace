@@ -90,8 +90,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting")
 	bool bSpawnLightsIfMissing = true;
 
+	virtual void BuildPlaySpace();
+	UStaticMeshComponent* AddBox(FName Name, const FVector& Center, const FVector& Size, const FLinearColor& Color, bool bMovable = false);
+
 private:
-	UStaticMeshComponent* AddBox(const FName Name, const FVector& Center, const FVector& Size, const FLinearColor& Color);
 	float ComputeFitDistance(const FRotator& ViewRotation) const;
 	void SpawnCamera();
 	void SpawnLightsIfMissing();

@@ -47,6 +47,12 @@ struct RATRACE_API FRatRacePlayerHudInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	bool bIsStunned = false;
+
+	FString QtePrompt;
+	FVector QteWorldLocation = FVector::ZeroVector;
+	FLinearColor QtePromptColor = FLinearColor::White;
+	float QteWindowFraction = 0.f;
+	int32 TugPlatformSection = 0;
 };
 
 USTRUCT(BlueprintType)
@@ -317,6 +323,8 @@ protected:
 	virtual FString BuildRoundResultsSummary() const;
 	virtual void PopulateModeHudState(FRatRaceMatchHudState& State) const {}
 
+	ARatRaceArenaBuilder* EnsureArena();
+	int32 ResolveTargetPlayerCount() const;
 	int32 GetPlayerIndex(const AController* Controller) const;
 	void MarkPlayerEliminatedWithoutEndingRound(AController* Controller);
 
@@ -325,8 +333,6 @@ private:
 	void AssignGamepadsToPlayers();
 	void HandleInputDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId UserId, FInputDeviceId DeviceId);
 
-	ARatRaceArenaBuilder* EnsureArena();
-	int32 ResolveTargetPlayerCount() const;
 	void StartMatch();
 	void StartRoundCountdown();
 	void StartRound();

@@ -2,15 +2,20 @@
 
 #include "../CoopGameInstance.h"
 #include "../RatRaceGameMode.h"
+#include "../RatRaceCharacter.h"
+#include "../RatRaceHUD.h"
 #include "../RatRaceLobbySubsystem.h"
 #include "../RatRacePlagueMode.h"
 #include "../RatRacePlayerController.h"
 #include "../RatRaceRotation.h"
+#include "../RatRaceTugArena.h"
+#include "../RatRaceTugMode.h"
 #include "../SRatRaceMatchHUD.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "CoreGlobals.h"
@@ -23,6 +28,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
 #include "Slate/SGameLayerManager.h"
 #include "UObject/StrongObjectPtr.h"
@@ -40,6 +46,10 @@ namespace
 			if (Def->Id == RatRaceMiniGames::PlagueRatId())
 			{
 				return ARatRacePlagueMode::StaticClass();
+			}
+			if (Def->Id == RatRaceMiniGames::TugOfWarId())
+			{
+				return ARatRaceTugMode::StaticClass();
 			}
 		}
 		return ARatRaceGameMode::StaticClass();
@@ -212,6 +222,31 @@ namespace
 			return true;
 		}
 
+		ARatRaceTugMode* StartTugArena(FAutomationTestBase& Test, int32 PlayerCount)
+		{
+			if (!StartMenuWorld(Test) || !JoinAndReadyPlayers(Test, PlayerCount))
+			{
+				return nullptr;
+			}
+			const FString Map = TEXT("/Game/coop/maps/L_TugOfWar");
+			GameInstance->MapTravelHandler = [&Map](UObject*, const FString& Path) { return Path == Map; };
+			const bool bLaunched = GameInstance->SetSelectedMiniGame(Map, FText::FromString(TEXT("Tug of War")))
+				&& GameInstance->LaunchSelectedMiniGame(CurrentWorld);
+			GameInstance->MapTravelHandler = {};
+			if (!Test.TestTrue(TEXT("Tug launches directly without rotation"), bLaunched && !GameInstance->IsRandomMatchActive())
+				|| !TransitionToWorldPreservingViewport(Test, ResolveModeClassForMapPath(Map)))
+			{
+				return nullptr;
+			}
+			return CurrentWorld->GetAuthGameMode<ARatRaceTugMode>();
+		}
+
+		ARatRacePlayerController* GetPlayer(int32 Index) const
+		{
+			ULocalPlayer* LocalPlayer = GameInstance->GetLocalPlayerByIndex(Index);
+			return LocalPlayer ? Cast<ARatRacePlayerController>(LocalPlayer->PlayerController) : nullptr;
+		}
+
 		void TickWorld(float DeltaSeconds = 0.016f)
 		{
 			if (!CurrentWorld)
@@ -372,6 +407,19 @@ namespace
 		TSharedPtr<SOverlay> OverlayWidget;
 		TSharedPtr<SGameLayerManager> LayerManager;
 	};
+
+	int32 FindActiveCue(const FRatRaceMatchHudState& Hud, int32 Index)
+	{
+		for (int32 Cue = 0; Cue < ARatRaceTugMode::CueCount; ++Cue)
+		{
+			const FString Key = ARatRaceTugMode::GetCueKey(Index, Cue).GetDisplayName(false).ToString();
+			if (Hud.Players.IsValidIndex(Index) && Hud.Players[Index].QtePrompt.StartsWith(Key + TEXT(" /")))
+			{
+				return Cue;
+			}
+		}
+		return INDEX_NONE;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -481,6 +529,7 @@ bool FRatRaceShuffleBagAndPoolTest::RunTest(const FString& Parameters)
 	const TArray<FRatRaceMiniGameDef>& Catalog = RatRaceMiniGames::GetCatalog();
 	TestNotNull(TEXT("Catalog contains CatPaws"), RatRaceMiniGames::FindById(Catalog, RatRaceMiniGames::CatPawsId()));
 	TestNotNull(TEXT("Catalog contains PlagueRat"), RatRaceMiniGames::FindById(Catalog, RatRaceMiniGames::PlagueRatId()));
+	TestNotNull(TEXT("Catalog contains Tug of War"), RatRaceMiniGames::FindById(Catalog, RatRaceMiniGames::TugOfWarId()));
 	return true;
 }
 
@@ -612,6 +661,8 @@ bool FRatRaceRotationLobbyUiTest::RunTest(const FString& Parameters)
 		Lobby->GetSelectedMiniGameTextBlock() && Lobby->GetSelectedMiniGameTextBlock()->GetText().ToString().Contains(TEXT("Random Match")));
 	TestTrue(TEXT("Rules text mentions random mini-game"),
 		Lobby->GetSelectedMiniGameRulesTextBlock() && Lobby->GetSelectedMiniGameRulesTextBlock()->GetText().ToString().Contains(TEXT("random mini-game")));
+	TestTrue(TEXT("Each available game plays once before repeats"),
+		Lobby->GetSelectedMiniGameRulesTextBlock() && Lobby->GetSelectedMiniGameRulesTextBlock()->GetText().ToString().Contains(TEXT("once before repeats")));
 
 	// Start gating still enforces 2+ ready players.
 	TestFalse(TEXT("Start disabled with 1 player in Random Match"), Lobby->GetStartMatchButton()->GetIsEnabled());
@@ -633,6 +684,9 @@ bool FRatRaceRotationLobbyUiTest::RunTest(const FString& Parameters)
 	// Selecting a specific card turns off Random Match.
 	TestTrue(TEXT("Selecting Plague Rat card clears Random Match"), Lobby->SelectMiniGameCard(1));
 	TestFalse(TEXT("Random Match cleared after card click"), Lobby->IsRandomMatchModeSelected());
+	TestTrue(TEXT("Tug of War card selectable"), Lobby->SelectMiniGameCard(2));
+	TestEqual(TEXT("Tug of War card map"), Lobby->GetMiniGameCardMapPath(2), FString(TEXT("/Game/coop/maps/L_TugOfWar")));
+	TestTrue(TEXT("Fourth and fifth cards still unavailable"), Lobby->GetMiniGameCardMapPath(3).IsEmpty() && Lobby->GetMiniGameCardMapPath(4).IsEmpty());
 
 	Lobby->DetachFromMainMenu();
 	MenuWidget->RemoveFromParent();
@@ -708,7 +762,7 @@ bool FRatRaceRotationEndToEndTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("HUD reports Random Match label"), PlayingHud.MatchModeLabel, FString(TEXT("Random Match")));
 		TestEqual(TEXT("HUD reports current round"), PlayingHud.CurrentRound, ExpectedRound);
 
-		// Finish round cleanly via timer (ticking 0.5s steps covers both 45s Plague Rat and 60s Cat Paws).
+		// Let each mode resolve the round without player input.
 		for (int32 Frame = 0; Frame < 150 && Mode->GetMatchPhase() == ERatRaceMatchPhase::Playing; ++Frame)
 		{
 			Session.TickWorld(0.5f);
@@ -752,12 +806,13 @@ bool FRatRaceRotationEndToEndTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// Verify both mini-games appeared and no two consecutive rounds repeated.
+	// Each catalog entry is used once across the three rounds.
 	TestEqual(TEXT("Played 3 rounds"), PlayedIds.Num(), 3);
 	TestNotEqual(TEXT("Round 2 differs from round 1"), PlayedIds[1], PlayedIds[0]);
 	TestNotEqual(TEXT("Round 3 differs from round 2"), PlayedIds[2], PlayedIds[1]);
 	TestTrue(TEXT("Cat Paws appeared in rotation"), PlayedIds.Contains(RatRaceMiniGames::CatPawsId()));
 	TestTrue(TEXT("Plague Rat appeared in rotation"), PlayedIds.Contains(RatRaceMiniGames::PlagueRatId()));
+	TestTrue(TEXT("Tug of War appeared in rotation"), PlayedIds.Contains(RatRaceMiniGames::TugOfWarId()));
 	return true;
 }
 
@@ -840,6 +895,484 @@ bool FRatRaceRotationPauseExitAndIsolationTest::RunTest(const FString& Parameter
 
 	TestFalse(TEXT("Single-mode arena is not a Random Match round"), SingleMode->IsRandomMatchRound());
 	TestTrue(TEXT("Single-mode HUD has empty MatchModeLabel"), SingleMode->BuildMatchHudState().MatchModeLabel.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceTugPlayerConfigurationTest,
+	"RatRace.TugOfWar.PlayerConfigurationAndArena",
+	RotationTestFlags)
+
+bool FRatRaceTugPlayerConfigurationTest::RunTest(const FString& Parameters)
+{
+	for (const FRatRaceMiniGameDef& Entry : RatRaceMiniGames::GetCatalog())
+	{
+		UPackage* Package = LoadPackage(nullptr, *Entry.MapPath, LOAD_None);
+		TestNotNull(*Entry.MapPath, Package ? UWorld::FindWorldInPackage(Package) : nullptr);
+	}
+	for (const int32 Count : { 2, 3, 4 })
+	{
+		FRatRaceRotationTestSession Session;
+		ARatRaceTugMode* Mode = Session.StartTugArena(*this, Count);
+		if (!TestNotNull(TEXT("Tug mode starts"), Mode) || !Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+		{
+			return false;
+		}
+		TestEqual(TEXT("Arena has exactly the confirmed roster"), Mode->GetAlivePlayerCount(), Count);
+		TestEqual(TEXT("Local player count stays fixed"), Session.GameInstance->GetNumLocalPlayers(), Count);
+		TestEqual(TEXT("Three compatible games for this roster"), Session.GameInstance->GetRandomMatchPool(Count).Num(), 3);
+		TestNull(TEXT("Tug has no cat paws"), Mode->GetActiveCatPawsHazard());
+		TActorIterator<ARatRaceTugArena> Builder(Session.CurrentWorld);
+		if (!TestTrue(TEXT("Tug arena is built"), bool(Builder)))
+		{
+			return false;
+		}
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(*Builder);
+		int32 CollidingSections = 0;
+		for (const UStaticMeshComponent* Mesh : Meshes)
+		{
+			CollidingSections += Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision ? 1 : 0;
+		}
+		TestEqual(TEXT("Three walkable sections per player and a void elsewhere"), CollidingSections, Count * 3);
+		const FRatRaceMatchHudState Hud = Mode->BuildMatchHudState();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			ARatRacePlayerController* Controller = Session.GetPlayer(Index);
+			if (!TestNotNull(TEXT("Roster controller is valid"), Controller))
+			{
+				return false;
+			}
+			TestTrue(TEXT("Tug Enhanced Input context is installed"), Controller->HasTugMappings());
+			TestFalse(TEXT("Movement is disabled in Tug"), Mode->CanPlayerMoveOrJump(Controller));
+			TestFalse(TEXT("Tail grab is disabled in Tug"), Mode->CanPlayerUseTailGrab(Controller));
+			const ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Controller->GetPawn());
+			if (!TestNotNull(TEXT("Local controller has a rat"), Rat))
+			{
+				return false;
+			}
+			TestFalse(TEXT("Tug has no infection"), Rat->IsPlagueInfected());
+			TestEqual(TEXT("Player color kept in HUD"), Hud.Players[Index].Color, UCoopGameInstance::GetDefaultPlayerColor(Index));
+			TestTrue(TEXT("Each rat has a playable prompt"), FindActiveCue(Hud, Index) != INDEX_NONE);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceTugInputAndPauseTest,
+	"RatRace.TugOfWar.QteInputAndPause",
+	RotationTestFlags)
+
+bool FRatRaceTugInputAndPauseTest::RunTest(const FString& Parameters)
+{
+	FRatRaceRotationTestSession Session;
+	ARatRaceTugMode* Mode = Session.StartTugArena(*this, 3);
+	if (!TestNotNull(TEXT("Tug mode starts"), Mode))
+	{
+		return false;
+	}
+	ARatRacePlayerController* First = Session.GetPlayer(0);
+	ARatRacePlayerController* Second = Session.GetPlayer(1);
+	if (!TestNotNull(TEXT("First player"), First) || !TestNotNull(TEXT("Second player"), Second))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Inputs are ignored during countdown"), Mode->SubmitCue(First, 0, 0));
+	if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	const FRatRaceMatchHudState Initial = Mode->BuildMatchHudState();
+	const int32 FirstCue = FindActiveCue(Initial, 0);
+	const int32 SecondCue = FindActiveCue(Initial, 1);
+	if (!TestTrue(TEXT("Both players have independent current cues"), FirstCue >= 0 && SecondCue >= 0))
+	{
+		return false;
+	}
+	const FKey FirstKey = ARatRaceTugMode::GetCueKey(0, FirstCue);
+	First->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), FirstKey, IE_Pressed, 0u));
+	Session.TickWorld();
+	FRatRaceMatchHudState Hud = Mode->BuildMatchHudState();
+	TestEqual(TEXT("Enhanced Input dispatches the correct keyboard key"), Hud.Players[0].QtePrompt, FString(TEXT("Pulled")));
+	TestEqual(TEXT("Player 1 input does not answer player 2"), Hud.Players[1].QtePrompt, Initial.Players[1].QtePrompt);
+	TestFalse(TEXT("Same window cannot be scored twice"), Mode->SubmitCue(First, 0, FirstCue));
+	TestFalse(TEXT("Secondary controller cannot submit another keyboard slot"), Mode->SubmitCue(Second, 0, FirstCue));
+	TestTrue(TEXT("Secondary controller can answer its own cue"), Mode->SubmitCue(Second, INDEX_NONE, (SecondCue + 1) % ARatRaceTugMode::CueCount));
+	Hud = Mode->BuildMatchHudState();
+	TestEqual(TEXT("Incorrect cue receives distinct feedback"), Hud.Players[1].QtePrompt, FString(TEXT("Wrong key")));
+
+	for (int32 Frame = 0; Frame < 19 && FindActiveCue(Hud, 0) == INDEX_NONE; ++Frame)
+	{
+		Session.TickWorld(0.1f);
+		Hud = Mode->BuildMatchHudState();
+	}
+	TestTrue(TEXT("Holding a key does not answer the next window"), FindActiveCue(Hud, 0) != INDEX_NONE);
+	const FRatRaceMatchHudState BeforePause = Mode->BuildMatchHudState();
+	TestTrue(TEXT("Escape/Start action opens shared pause"), First->RequestTogglePause());
+	for (int32 Frame = 0; Frame < 18; ++Frame)
+	{
+		Session.TickWorld(0.1f);
+	}
+	Hud = Mode->BuildMatchHudState();
+	TestEqual(TEXT("Round time freezes"), Hud.TimeRemainingSeconds, BeforePause.TimeRemainingSeconds);
+	TestEqual(TEXT("Cue time freezes"), Hud.Players[0].QteWindowFraction, BeforePause.Players[0].QteWindowFraction);
+	TestEqual(TEXT("Section timer and text freeze"), Hud.ModeStatusText, BeforePause.ModeStatusText);
+	TestEqual(TEXT("Rat position freezes"), Hud.Players[0].QteWorldLocation, BeforePause.Players[0].QteWorldLocation);
+	TestFalse(TEXT("Input while paused cannot resolve cue"), Mode->SubmitCue(First, 0, 0));
+	Mode->RequestExitToMainMenuConfirmation();
+	Mode->CancelExitToMainMenuConfirmation();
+	TestTrue(TEXT("Cancel keeps the match paused"), Mode->IsMatchPaused());
+	TestTrue(TEXT("Resume returns to the same cue"), Mode->ResumeMatch());
+	First->FlushPressedKeys();
+	First->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), FirstKey, IE_Repeat, 0u));
+	Session.TickWorld();
+	const int32 ResumedCue = FindActiveCue(Mode->BuildMatchHudState(), 0);
+	TestEqual(TEXT("A repeat from a held key cannot answer the cue after pause"), ResumedCue, FindActiveCue(BeforePause, 0));
+	First->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), FirstKey, IE_Released, 0u));
+	TestTrue(TEXT("Resumed cue can be answered"), Mode->SubmitCue(First, 0, ResumedCue));
+	bool bObservedMiss = false;
+	for (int32 Frame = 0; Frame < 18 && !bObservedMiss; ++Frame)
+	{
+		Session.TickWorld(0.1f);
+		bObservedMiss = Mode->BuildMatchHudState().Players[2].QtePrompt == TEXT("Missed");
+	}
+	TestTrue(TEXT("Unanswered cue expires with missed feedback"), bObservedMiss);
+	TestFalse(TEXT("Input in the feedback gap is ignored"), Mode->SubmitCue(First, 0, 0));
+	const ARatRaceHUD* RatHUD = Cast<ARatRaceHUD>(First->GetHUD());
+	TestTrue(TEXT("Pause reopens after resume"), First->RequestTogglePause());
+	Mode->RequestExitToMainMenuConfirmation();
+	TestTrue(TEXT("Confirm Exit requests main-menu travel"), Mode->ConfirmExitMatchToMainMenu());
+	TestEqual(TEXT("Pause exit map"), Session.GameInstance->GetWorldContext()->TravelURL, FString(TEXT("/Game/UI/Maps/L_MainMenu")));
+	TestFalse(TEXT("Tug input is unregistered before travel"), First->HasTugMappings());
+	TestTrue(TEXT("Tug HUD unmounts before travel"), RatHUD && !RatHUD->IsHudWidgetMounted());
+	TestFalse(TEXT("No new cue is accepted while leaving"), Mode->SubmitCue(First, 0, 0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceTugSectionsAndScoringTest,
+	"RatRace.TugOfWar.SectionsScoringAndRematch",
+	RotationTestFlags)
+
+bool FRatRaceTugSectionsAndScoringTest::RunTest(const FString& Parameters)
+{
+	FRatRaceRotationTestSession Session;
+	ARatRaceTugMode* Mode = Session.StartTugArena(*this, 4);
+	if (!TestNotNull(TEXT("Tug mode starts"), Mode) || !Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	bool bSawFirstFall = false;
+	bool bSawSecondFall = false;
+	bool bSecondSectionIntactBefore20s = false;
+	double ElapsedSeconds = 0.0;
+	for (int32 Frame = 0; Frame < 330 && Mode->GetMatchPhase() == ERatRaceMatchPhase::Playing; ++Frame)
+	{
+		const FRatRaceMatchHudState Hud = Mode->BuildMatchHudState();
+		const bool bSecondSection = Hud.ModeStatusText.StartsWith(TEXT("Section 2 drops"));
+		const bool bThirdSection = Hud.ModeStatusText.StartsWith(TEXT("Section 3: safe"));
+		if (ElapsedSeconds >= 18.0 && ElapsedSeconds < 19.5)
+		{
+			bSecondSectionIntactBefore20s |= bSecondSection && !Hud.Players[3].bIsEliminated;
+		}
+		bSawFirstFall |= bSecondSection && Hud.Players[2].bIsEliminated && !Hud.Players[3].bIsEliminated;
+		bSawSecondFall |= bThirdSection && bSawFirstFall && ElapsedSeconds >= 19.9 && Hud.Players[3].bIsEliminated;
+		for (const int32 Index : { 0, 1, 3 })
+		{
+			const int32 Cue = FindActiveCue(Hud, Index);
+			if (Cue >= 0 && (Index != 3 || Hud.TimeRemainingSeconds > 14.5f))
+			{
+				Mode->SubmitCue(Session.GetPlayer(Index), INDEX_NONE, Cue);
+			}
+		}
+		Session.TickWorld(0.1f);
+		ElapsedSeconds += 0.1;
+	}
+	TestTrue(TEXT("Section 2 stays intact before 20 seconds"), bSecondSectionIntactBefore20s);
+	TestTrue(TEXT("First drop removes only the rat on section 1"), bSawFirstFall);
+	TestTrue(TEXT("Second drop removes the rat on section 2 at 20 seconds"), bSawSecondFall);
+	TestTrue(TEXT("Round reaches 30 second timeout before ending"), ElapsedSeconds >= 29.9);
+	if (TActorIterator<ARatRaceTugArena> ArenaIt(Session.CurrentWorld); TestTrue(TEXT("Tug arena still exists at timeout"), bool(ArenaIt)))
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(*ArenaIt);
+		int32 RemainingCollidingSections = 0;
+		for (const UStaticMeshComponent* Mesh : Meshes)
+		{
+			RemainingCollidingSections += Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision ? 1 : 0;
+		}
+		TestEqual(TEXT("Only the third (outer) section per player remains colliding after both drops"), RemainingCollidingSections, 4);
+	}
+	TestEqual(TEXT("Both players on section 3 survive to timeout"), Mode->GetAlivePlayerCount(), 2);
+	TestEqual(TEXT("Timeout reaches round results"), Mode->GetMatchPhase(), ERatRaceMatchPhase::RoundResults);
+	Mode->FinishCurrentRound();
+	TestEqual(TEXT("P1 earns a single point"), Mode->GetPlayerScore(0), 1);
+	TestEqual(TEXT("P2 earns a single point"), Mode->GetPlayerScore(1), 1);
+	TestEqual(TEXT("Fallen P3 earns zero"), Mode->GetPlayerScore(2), 0);
+	TestEqual(TEXT("Fallen P4 earns zero"), Mode->GetPlayerScore(3), 0);
+
+	if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	TestEqual(TEXT("All rats reset to the platforms"), Mode->GetAlivePlayerCount(), 4);
+	TestTrue(TEXT("New round starts from section 1"), Mode->BuildMatchHudState().ModeStatusText.StartsWith(TEXT("Section 1 drops")));
+	Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::RoundResults);
+	TestEqual(TEXT("Simultaneous falls can leave no survivors"), Mode->GetAlivePlayerCount(), 0);
+	TestEqual(TEXT("Zero survivors leaves P1 score unchanged"), Mode->GetPlayerScore(0), 1);
+	TestEqual(TEXT("Zero survivors leaves P2 score unchanged"), Mode->GetPlayerScore(1), 1);
+	TestEqual(TEXT("Zero survivors leaves P3 score unchanged"), Mode->GetPlayerScore(2), 0);
+	TestEqual(TEXT("Zero survivors leaves P4 score unchanged"), Mode->GetPlayerScore(3), 0);
+
+	if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	for (int32 Frame = 0; Frame < 125 && Mode->GetMatchPhase() == ERatRaceMatchPhase::Playing; ++Frame)
+	{
+		const int32 Cue = FindActiveCue(Mode->BuildMatchHudState(), 0);
+		if (Cue >= 0)
+		{
+			Mode->SubmitCue(Session.GetPlayer(0), INDEX_NONE, Cue);
+		}
+		Session.TickWorld(0.1f);
+	}
+	TestEqual(TEXT("Last rat wins before the match timer expires"), Mode->GetMatchPhase(), ERatRaceMatchPhase::RoundResults);
+	TestEqual(TEXT("Only one rat is left"), Mode->GetAlivePlayerCount(), 1);
+	TestEqual(TEXT("Last-survivor point added to total"), Mode->GetPlayerScore(0), 2);
+	if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::MatchResults))
+	{
+		return false;
+	}
+	ARatRacePlayerController* First = Session.GetPlayer(0);
+	const FLinearColor Color = Mode->GetPlayerColor(0);
+	TestTrue(TEXT("Direct-mode rematch starts"), Mode->StartNextMatch());
+	TestEqual(TEXT("Rematch resets score"), Mode->GetPlayerScore(0), 0);
+	TestEqual(TEXT("Rematch keeps player controller"), Session.GetPlayer(0), First);
+	TestEqual(TEXT("Rematch keeps player color"), Mode->GetPlayerColor(0), Color);
+	return Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing)
+		&& TestTrue(TEXT("Rematch opens a fresh cue with all platforms intact"), Mode->GetAlivePlayerCount() == 4
+			&& FindActiveCue(Mode->BuildMatchHudState(), 0) >= 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceRotationCrossGameIsolationTest,
+	"RatRace.Rotation.CrossGameIsolation",
+	RotationTestFlags)
+
+bool FRatRaceRotationCrossGameIsolationTest::RunTest(const FString& Parameters)
+{
+	TSet<FString> Directions;
+	const TArray<FName> Pool = { RatRaceMiniGames::CatPawsId(), RatRaceMiniGames::PlagueRatId(), RatRaceMiniGames::TugOfWarId() };
+	for (int32 Seed = 1; Seed <= 60 && Directions.Num() < 6; ++Seed)
+	{
+		FRatRaceShuffleBag Bag;
+		Bag.Seed(Seed);
+		const FName A = Bag.Next(Pool);
+		const FName B = Bag.Next(Pool);
+		const FString Direction = A.ToString() + TEXT(" -> ") + B.ToString();
+		if (Directions.Contains(Direction))
+		{
+			continue;
+		}
+		Directions.Add(Direction);
+		FRatRaceRotationTestSession Session;
+		if (!Session.StartMenuWorld(*this) || !Session.JoinAndReadyPlayers(*this, 3))
+		{
+			return false;
+		}
+		FString PendingMap;
+		UCoopGameInstance* Game = Session.GameInstance;
+		Game->MapTravelHandler = [&PendingMap](UObject*, const FString& Path) { PendingMap = Path; return true; };
+		if (!TestTrue(*Direction, Game->StartRandomMatch(Session.CurrentWorld, Seed)))
+		{
+			return false;
+		}
+		TArray<int32> PriorScores = { 0, 0, 0 };
+		for (int32 Round = 1; Round <= 3; ++Round)
+		{
+			const FRatRaceMiniGameDef* Entry = RatRaceMiniGames::FindByMapPath(RatRaceMiniGames::GetCatalog(), PendingMap);
+			if (!TestNotNull(TEXT("Rotation resolves a catalog map"), Entry) || !Session.TransitionToWorldPreservingViewport(*this, ResolveModeClassForMapPath(PendingMap)))
+			{
+				return false;
+			}
+			PendingMap.Reset();
+			ARatRaceGameMode* Mode = Session.CurrentWorld->GetAuthGameMode<ARatRaceGameMode>();
+			if (!TestNotNull(TEXT("Rotation spawns a RatRace mode"), Mode) || !Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+			{
+				return false;
+			}
+			const FName GameId = Entry->Id;
+			const FRatRaceMatchHudState Hud = Mode->BuildMatchHudState();
+			TestEqual(TEXT("The expected independent mode owns the round"), Mode->GetMiniGameId(), GameId);
+			if (Round <= 2)
+			{
+				TestEqual(TEXT("Seed selects the expected directed transition"), GameId, Round == 1 ? A : B);
+			}
+			TestEqual(TEXT("Travel preserves the full roster"), Mode->GetAlivePlayerCount(), 3);
+			TestEqual(TEXT("Cat paws exist exclusively in Cat Paws"), Mode->GetActiveCatPawsHazard() != nullptr, GameId == RatRaceMiniGames::CatPawsId());
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				TestEqual(TEXT("Travel preserves individual scores"), Mode->GetPlayerScore(Index), PriorScores[Index]);
+				TestEqual(TEXT("Travel preserves individual colors"), Hud.Players[Index].Color, UCoopGameInstance::GetDefaultPlayerColor(Index));
+				TestEqual(TEXT("QTE bindings exist exclusively in Tug"), Session.GetPlayer(Index)->HasTugMappings(), GameId == RatRaceMiniGames::TugOfWarId());
+				TestEqual(TEXT("QTE prompts exist exclusively in Tug"), !Hud.Players[Index].QtePrompt.IsEmpty(), GameId == RatRaceMiniGames::TugOfWarId());
+				TestFalse(TEXT("Plague effect does not cross modes"), Hud.Players[Index].bIsPlague && GameId != RatRaceMiniGames::PlagueRatId());
+			}
+			Mode->FinishCurrentRound();
+			PriorScores = Game->GetRandomMatchState().Scores;
+			if (Round < 3)
+			{
+				for (int32 Frame = 0; Frame < 40 && PendingMap.IsEmpty(); ++Frame)
+				{
+					Session.TickWorld(0.1f);
+				}
+			}
+			else if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::MatchResults))
+			{
+				return false;
+			}
+		}
+		TestTrue(TEXT("Random Match completes after three arenas"), Game->GetRandomMatchState().bFinished);
+	}
+	return TestEqual(TEXT("All six directed arena transitions exercised"), Directions.Num(), 6);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceTugMenuCardDirectLaunchTest,
+	"RatRace.TugOfWar.MenuCardIntegrationAndDirectLaunch",
+	RotationTestFlags)
+
+bool FRatRaceTugMenuCardDirectLaunchTest::RunTest(const FString& Parameters)
+{
+	FRatRaceRotationTestSession Session;
+	if (!Session.StartMenuWorld(*this))
+	{
+		return false;
+	}
+
+	UWidgetBlueprintGeneratedClass* MenuClass = LoadObject<UWidgetBlueprintGeneratedClass>(
+		nullptr, TEXT("/Game/UI/Blueprints/WBP_MainMenu.WBP_MainMenu_C"));
+	APlayerController* MenuPC = Session.CurrentWorld->GetFirstPlayerController();
+	UUserWidget* MenuWidget = (MenuPC && MenuClass) ? CreateWidget<UUserWidget>(MenuPC, MenuClass) : nullptr;
+	TStrongObjectPtr<UUserWidget> MenuGuard(MenuWidget);
+	URatRaceLobbySubsystem* Lobby = Session.CurrentWorld->GetSubsystem<URatRaceLobbySubsystem>();
+	if (!TestNotNull(TEXT("MenuClass loaded"), MenuClass) ||
+		!TestNotNull(TEXT("MenuWidget created"), MenuWidget) ||
+		!TestNotNull(TEXT("Lobby subsystem active"), Lobby))
+	{
+		return false;
+	}
+
+	// Add to viewport so WBP_MiniGameCard PreConstruct/Construct (RefreshLevelTitle) actually execute.
+	MenuWidget->AddToViewport();
+	Session.TickWorld(0.016f);
+
+	if (!TestTrue(TEXT("Lobby attaches to live WBP_MainMenu"), Lobby->AttachToMainMenu(MenuWidget)))
+	{
+		return false;
+	}
+
+	if (UWidgetSwitcher* Switcher = Cast<UWidgetSwitcher>(MenuWidget->WidgetTree->FindWidget(TEXT("PageSwitcher"))))
+	{
+		Switcher->SetActiveWidgetIndex(1);
+	}
+	Session.TickWorld(0.016f);
+
+	// Exactly 3 playable cards are enabled; cards 4-5 stay disabled placeholders.
+	TestEqual(TEXT("All 5 menu cards discovered"), Lobby->GetDiscoveredMiniGameCardCount(), 5);
+	int32 EnabledCardCount = 0;
+	for (int32 CardIdx = 0; CardIdx < 5; ++CardIdx)
+	{
+		UButton* CardButton = Lobby->GetMiniGameCardButton(CardIdx);
+		if (!TestNotNull(FString::Printf(TEXT("Card %d has CardButton"), CardIdx + 1), CardButton))
+		{
+			return false;
+		}
+		const bool bExpectedEnabled = (CardIdx < 3);
+		TestEqual(FString::Printf(TEXT("Card %d button enabled state"), CardIdx + 1), CardButton->GetIsEnabled(), bExpectedEnabled);
+		if (CardButton->GetIsEnabled())
+		{
+			++EnabledCardCount;
+		}
+	}
+	TestEqual(TEXT("Exactly 3 mini-game cards are enabled"), EnabledCardCount, 3);
+
+	// Verify Card 3 title text is Tug of War (not "В разработке").
+	UTextBlock* Card3Title = Lobby->GetMiniGameCardTitleTextBlock(2);
+	if (TestNotNull(TEXT("Card 3 has CardTitle text block"), Card3Title))
+	{
+		TestEqual(TEXT("Card 3 displays Tug of War title"), Card3Title->GetText().ToString(), FString(TEXT("Tug of War")));
+	}
+
+	// Switching from Random Match to Tug of War via Card 3's actual button click clears Random Match.
+	TestTrue(TEXT("Enable Random Match first"), Lobby->SelectRandomMatchMode());
+	TestTrue(TEXT("Random Match is selected"), Lobby->IsRandomMatchModeSelected());
+
+	UButton* TugCardButton = Lobby->GetMiniGameCardButton(2);
+	TugCardButton->OnClicked.Broadcast();
+	TestFalse(TEXT("Clicking Tug of War card disables Random Match"), Lobby->IsRandomMatchModeSelected());
+	TestEqual(TEXT("Tug of War card is selected"), Lobby->GetSelectedMiniGameCardIndex(), 2);
+	TestEqual(TEXT("Selected map is L_TugOfWar"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_TugOfWar")));
+	TestEqual(TEXT("Selected title is Tug of War"),
+		Session.GameInstance->GetSelectedMiniGameTitle().ToString(), FString(TEXT("Tug of War")));
+	TestTrue(TEXT("Lobby header shows Tug of War"),
+		Lobby->GetSelectedMiniGameTextBlock() && Lobby->GetSelectedMiniGameTextBlock()->GetText().ToString().Contains(TEXT("Tug of War")));
+	const FRatRaceMiniGameDef* TugDef = RatRaceMiniGames::FindById(RatRaceMiniGames::GetCatalog(), RatRaceMiniGames::TugOfWarId());
+	TestTrue(TEXT("Lobby rules match Tug of War rules"),
+		TugDef && Lobby->GetSelectedMiniGameRulesTextBlock() &&
+		Lobby->GetSelectedMiniGameRulesTextBlock()->GetText().EqualTo(TugDef->LobbyRules));
+
+	// Old cards 1 and 2 still work via their actual button clicks, then return to Tug of War.
+	Lobby->GetMiniGameCardButton(0)->OnClicked.Broadcast();
+	TestEqual(TEXT("Card 1 click selects L_RatRace"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_RatRace")));
+	Lobby->GetMiniGameCardButton(1)->OnClicked.Broadcast();
+	TestEqual(TEXT("Card 2 click selects L_PlagueRat"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_PlagueRat")));
+	TugCardButton->OnClicked.Broadcast();
+	TestEqual(TEXT("Card 3 click re-selects L_TugOfWar"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_TugOfWar")));
+
+	// Unfinished cards 4-5 remain unavailable.
+	TestFalse(TEXT("Card 4 cannot be selected"), Lobby->SelectMiniGameCard(3));
+	TestFalse(TEXT("Card 5 cannot be selected"), Lobby->SelectMiniGameCard(4));
+	TestEqual(TEXT("Tug of War stays selected after unavailable card attempt"),
+		Session.GameInstance->GetSelectedLevelMapPath(), FString(TEXT("/Game/coop/maps/L_TugOfWar")));
+
+	// Random Match pool still includes all 3 mini-games for 2-4 players.
+	for (int32 Count = 2; Count <= 4; ++Count)
+	{
+		const TArray<FName> Pool = Session.GameInstance->GetRandomMatchPool(Count);
+		TestEqual(FString::Printf(TEXT("Random Match pool has 3 games for %d players"), Count), Pool.Num(), 3);
+		TestTrue(TEXT("Pool contains CatPaws"), Pool.Contains(RatRaceMiniGames::CatPawsId()));
+		TestTrue(TEXT("Pool contains PlagueRat"), Pool.Contains(RatRaceMiniGames::PlagueRatId()));
+		TestTrue(TEXT("Pool contains TugOfWar"), Pool.Contains(RatRaceMiniGames::TugOfWarId()));
+	}
+
+	// Launch requires 2-4 ready players.
+	TestFalse(TEXT("Cannot launch Tug of War with 1 unready player"), Session.GameInstance->CanLaunchSelectedMiniGame());
+	Lobby->HandleTogglePlayerReady(0);
+	TestFalse(TEXT("Cannot launch Tug of War with 1 ready player"), Session.GameInstance->CanLaunchSelectedMiniGame());
+	TestFalse(TEXT("Start Match button disabled with 1 player"), Lobby->GetStartMatchButton()->GetIsEnabled());
+	TestFalse(TEXT("HandleStartMatch blocked with 1 player"), Lobby->HandleStartMatch());
+
+	Lobby->HandleJoinNextPlayer();
+	TestFalse(TEXT("Cannot launch Tug of War while P2 not ready"), Session.GameInstance->CanLaunchSelectedMiniGame());
+	Lobby->HandleTogglePlayerReady(1);
+	TestTrue(TEXT("Can launch Tug of War when 2/2 players ready"), Session.GameInstance->CanLaunchSelectedMiniGame());
+	TestTrue(TEXT("Start Match button enabled when 2/2 players ready"), Lobby->GetStartMatchButton()->GetIsEnabled());
+
+	// Direct launch travels to L_TugOfWar without enabling Random Match rotation.
+	TestTrue(TEXT("Direct launch of Tug of War succeeds"), Lobby->HandleStartMatch());
+	TestFalse(TEXT("Direct launch does not activate Random Match rotation"), Session.GameInstance->IsRandomMatchActive());
+	TestTrue(TEXT("Direct launch confirms lobby roster"), Session.GameInstance->HasConfirmedLobbyRoster());
+	TestEqual(TEXT("Confirmed player count is 2"), Session.GameInstance->GetConfirmedPlayerCount(), 2);
+	TestEqual(TEXT("Direct launch requests travel to L_TugOfWar"),
+		Session.GameInstance->GetWorldContext()->TravelURL, FString(TEXT("/Game/coop/maps/L_TugOfWar")));
+
+	Lobby->DetachFromMainMenu();
+	MenuWidget->RemoveFromParent();
 	return true;
 }
 

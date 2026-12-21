@@ -520,6 +520,11 @@ void SRatRaceMatchHUD::RefreshWidgets()
 				Card.StatusText->SetText(FText::FromString(TEXT("STUNNED")));
 				Card.StatusText->SetColorAndOpacity(StunnedStatusColor);
 			}
+			else if (Player.TugPlatformSection > 0)
+			{
+				Card.StatusText->SetText(FText::FromString(FString::Printf(TEXT("SECTION %d"), Player.TugPlatformSection)));
+				Card.StatusText->SetColorAndOpacity(AliveStatusColor);
+			}
 			else if (!HudState.ModeStatusText.IsEmpty())
 			{
 				Card.StatusText->SetText(FText::FromString(TEXT("HEALTHY")));
