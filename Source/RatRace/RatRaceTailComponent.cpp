@@ -27,7 +27,7 @@ void URatRaceTailComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void URatRaceTailComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	ApplyPull();
+	ApplyPull(DeltaTime);
 }
 
 bool URatRaceTailComponent::TryGrab()
@@ -86,14 +86,10 @@ bool URatRaceTailComponent::TryGrab()
 	HeldTail = ClosestTail;
 	ClosestTail->Holder = this;
 
-	if (ACharacter* HeldCharacter = Cast<ACharacter>(ClosestTail->GetOwner()))
-	{
-		if (UCharacterMovementComponent* Movement = HeldCharacter->GetCharacterMovement())
-		{
-			ClosestTail->bOriginalOrientRotationToMovement = Movement->bOrientRotationToMovement;
-			Movement->bOrientRotationToMovement = false;
-		}
-	}
+	// Suspend automatic movement-facing on both rats so the grabber stays facing the held rat
+	// while walking backward and the held rat stays tail-first toward the grabber.
+	SuspendOwnerOrientationToMovement();
+	ClosestTail->SuspendOwnerOrientationToMovement();
 
 	SetComponentTickEnabled(true);
 	return true;
@@ -108,36 +104,61 @@ void URatRaceTailComponent::Release()
 		{
 			CurrentHolder->HeldTail.Reset();
 			CurrentHolder->SetComponentTickEnabled(false);
-			if (ACharacter* HeldCharacter = Cast<ACharacter>(GetOwner()))
-			{
-				if (UCharacterMovementComponent* Movement = HeldCharacter->GetCharacterMovement())
-				{
-					Movement->bOrientRotationToMovement = bOriginalOrientRotationToMovement;
-				}
-			}
+			CurrentHolder->RestoreOwnerOrientationToMovement();
 		}
 	}
 
 	if (URatRaceTailComponent* TargetTail = HeldTail.Get())
 	{
+		HeldTail.Reset();
 		if (TargetTail->Holder.Get() == this)
 		{
 			TargetTail->Holder.Reset();
-			if (ACharacter* HeldCharacter = Cast<ACharacter>(TargetTail->GetOwner()))
-			{
-				if (UCharacterMovementComponent* Movement = HeldCharacter->GetCharacterMovement())
-				{
-					Movement->bOrientRotationToMovement = TargetTail->bOriginalOrientRotationToMovement;
-				}
-			}
+			TargetTail->RestoreOwnerOrientationToMovement();
 		}
 	}
 
 	HeldTail.Reset();
+	RestoreOwnerOrientationToMovement();
 	SetComponentTickEnabled(false);
 }
 
-void URatRaceTailComponent::ApplyPull()
+void URatRaceTailComponent::SuspendOwnerOrientationToMovement()
+{
+	if (bHasSavedOrientationOverride)
+	{
+		return;
+	}
+
+	if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+	{
+		if (UCharacterMovementComponent* Movement = OwnerCharacter->GetCharacterMovement())
+		{
+			bOriginalOrientRotationToMovement = Movement->bOrientRotationToMovement;
+			bHasSavedOrientationOverride = true;
+			Movement->bOrientRotationToMovement = false;
+		}
+	}
+}
+
+void URatRaceTailComponent::RestoreOwnerOrientationToMovement()
+{
+	if (!bHasSavedOrientationOverride)
+	{
+		return;
+	}
+
+	bHasSavedOrientationOverride = false;
+	if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+	{
+		if (UCharacterMovementComponent* Movement = OwnerCharacter->GetCharacterMovement())
+		{
+			Movement->bOrientRotationToMovement = bOriginalOrientRotationToMovement;
+		}
+	}
+}
+
+void URatRaceTailComponent::ApplyPull(float DeltaTime)
 {
 	APawn* GrabberPawn = Cast<APawn>(GetOwner());
 	URatRaceTailComponent* TargetTail = HeldTail.Get();
@@ -148,12 +169,33 @@ void URatRaceTailComponent::ApplyPull()
 		return;
 	}
 
-	FVector Rope = GetGrabPointLocation() - TargetTail->GetComponentLocation();
+	const FVector Rope = GetGrabPointLocation() - TargetTail->GetComponentLocation();
 	const float Distance = Rope.Size();
 	if (Distance > BreakDistance)
 	{
 		Release();
 		return;
+	}
+
+	const float EffectiveDeltaTime = DeltaTime > 0.f ? DeltaTime : (GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f);
+	constexpr float FacingDeadzoneSq = 100.f; // 10 uu horizontal deadzone avoids yaw jitter when overlapping vertically.
+
+	if (ACharacter* GrabberCharacter = Cast<ACharacter>(GrabberPawn))
+	{
+		FVector ToHeld = HeldPawn->GetActorLocation() - GrabberPawn->GetActorLocation();
+		ToHeld.Z = 0.f;
+		if (ToHeld.SizeSquared2D() > FacingDeadzoneSq)
+		{
+			const FRotator DesiredRotation(0.f, ToHeld.Rotation().Yaw, 0.f);
+			const float TurnRate = GrabberCharacter->GetCharacterMovement()
+				? GrabberCharacter->GetCharacterMovement()->RotationRate.Yaw
+				: 720.f;
+			GrabberCharacter->SetActorRotation(FMath::RInterpConstantTo(
+				GrabberCharacter->GetActorRotation(),
+				DesiredRotation,
+				EffectiveDeltaTime,
+				TurnRate));
+		}
 	}
 
 	if (Distance <= UE_SMALL_NUMBER)
@@ -174,15 +216,19 @@ void URatRaceTailComponent::ApplyPull()
 
 	if (ACharacter* HeldCharacter = Cast<ACharacter>(HeldPawn))
 	{
-		const FVector FacingAwayFromGrabber = HeldPawn->GetActorLocation() - GrabberPawn->GetActorLocation();
-		if (!FacingAwayFromGrabber.IsNearlyZero())
+		FVector FacingAwayFromGrabber = HeldPawn->GetActorLocation() - GrabberPawn->GetActorLocation();
+		FacingAwayFromGrabber.Z = 0.f;
+		if (FacingAwayFromGrabber.SizeSquared2D() > FacingDeadzoneSq)
 		{
-			const FRotator DesiredRotation = FacingAwayFromGrabber.Rotation();
+			const FRotator DesiredRotation(0.f, FacingAwayFromGrabber.Rotation().Yaw, 0.f);
+			const float TurnRate = HeldCharacter->GetCharacterMovement()
+				? HeldCharacter->GetCharacterMovement()->RotationRate.Yaw
+				: 720.f;
 			HeldCharacter->SetActorRotation(FMath::RInterpConstantTo(
 				HeldCharacter->GetActorRotation(),
 				DesiredRotation,
-				GetWorld()->GetDeltaSeconds(),
-				HeldCharacter->GetCharacterMovement()->RotationRate.Yaw));
+				EffectiveDeltaTime,
+				TurnRate));
 		}
 	}
 }

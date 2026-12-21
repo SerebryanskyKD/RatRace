@@ -895,6 +895,13 @@ void ARatRaceGameMode::ResetPlayersForRound()
 
 		Pawn->SetActorHiddenInGame(false);
 		Pawn->SetActorEnableCollision(true);
+		if (ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Pawn))
+		{
+			if (URatRaceTailComponent* Tail = Rat->GetTail())
+			{
+				Tail->Release();
+			}
+		}
 		if (ACharacter* Character = Cast<ACharacter>(Pawn))
 		{
 			Character->StopJumping();
@@ -931,7 +938,8 @@ bool ARatRaceGameMode::StartCatPawsHazards()
 	if (!CatPawsHazard || !CatPawsHazard->StartHazards(
 		ArenaBuilder->GetActorLocation(),
 		ArenaBuilder->GetFloorSize(),
-		ArenaBuilder->GetMaxSurfaceHeight()))
+		ArenaBuilder->GetMaxSurfaceHeight(),
+		RoundDuration))
 	{
 		UE_LOG(LogTemp, Error, TEXT("Cat Paws: failed to start hazard actor."));
 		StopCatPawsHazards();

@@ -7,6 +7,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "../RatRaceArenaBuilder.h"
 #include "../RatRaceCatPawsHazard.h"
@@ -219,7 +220,7 @@ bool FRatRaceCatPawsTelegraphToStrikeSequenceTest::RunTest(const FString& Parame
 	const FVector FloorSize = Match.Arena->GetFloorSize();
 	const double HalfX = FMath::Abs(FloorSize.X) * 0.5;
 	const double HalfY = FMath::Abs(FloorSize.Y) * 0.5;
-	const FVector StrikeCenter = Hazard->GetActorLocation();
+	const FVector StrikeCenter = Hazard->GetPawCenter(0);
 	const FVector StrikeExtent = Hazard->GetHitbox()->GetScaledBoxExtent();
 	const double MinX = StrikeCenter.X - StrikeExtent.X;
 	const double MaxX = StrikeCenter.X + StrikeExtent.X;
@@ -318,72 +319,94 @@ bool FRatRaceCatPawsCadenceAndCleanupTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Verify cadence acceleration across 12 strikes:
-	// max(MinimumAttackInterval, InitialAttackInterval - AttackCount * IntervalReductionPerStrike),
-	// clamping at MinimumAttackInterval (1.0 s) for AttackCount >= 10.
+	// Verify the 4-stage wave progression profile (paw count increases 1 -> 2 -> 2 -> 3,
+	// wave interval compresses 2.5s -> 2.0s -> 1.5s -> 1.0s) and cleanup invariants.
 	const float InitialInterval = Hazard->GetInitialAttackInterval();
 	const float MinInterval = Hazard->GetMinimumAttackInterval();
-	const float ReductionPerStrike = Hazard->GetIntervalReductionPerStrike();
-	TestEqual(TEXT("InitialAttackInterval is 3.0s"), InitialInterval, 3.f, 0.001f);
-	TestEqual(TEXT("MinimumAttackInterval is 1.0s"), MinInterval, 1.f, 0.001f);
-	TestEqual(TEXT("IntervalReductionPerStrike is 0.2s"), ReductionPerStrike, 0.2f, 0.001f);
+	TestEqual(TEXT("Initial wave interval is 2.5s"), InitialInterval, 2.5f, 0.001f);
+	TestEqual(TEXT("Minimum wave interval is 1.0s"), MinInterval, 1.f, 0.001f);
 
-	// Advance to first telegraph.
-	Match.AdvanceTimers(Hazard->GetAttackTimerRemaining() + 0.01f);
-
-	for (int32 StrikeIndex = 1; StrikeIndex <= 12; ++StrikeIndex)
+	struct FExpectedStage
 	{
-		if (!TestTrue(FString::Printf(TEXT("Strike %d telegraph started"), StrikeIndex), Hazard->GetWarningMesh()->IsVisible()))
-		{
-			return false;
-		}
+		float ElapsedSeconds;
+		int32 ExpectedPaws;
+		float ExpectedInterval;
+	};
+	const FExpectedStage Stages[] = {
+		{ 2.f,  1, 2.5f },
+		{ 18.f, 2, 2.0f },
+		{ 34.f, 2, 1.5f },
+		{ 50.f, 3, 1.0f },
+	};
 
-		// Keep all 4 rats at distinct safe positions outside every strike zone during the cadence loop.
-		const TArray<FVector> SafePoints = Match.FindSafePointsOutsideZone(
-			Hazard->GetActorLocation(),
-			Hazard->GetHitbox()->GetScaledBoxExtent());
-		for (int32 PlayerIndex = 0; PlayerIndex < Match.Controllers.Num(); ++PlayerIndex)
-		{
-			Match.Rat(PlayerIndex)->SetActorLocation(SafePoints[PlayerIndex % SafePoints.Num()]);
-		}
-
-		// Advance through TelegraphDuration -> ActivateStrike.
-		Match.AdvanceTimers(Hazard->GetAttackTimerRemaining() + 0.01f);
-		TestTrue(FString::Printf(TEXT("Strike %d activated"), StrikeIndex), Hazard->IsStrikeActive());
-
-		// Advance through ActiveDuration -> EndStrike.
-		Match.AdvanceTimers(Hazard->GetAttackTimerRemaining() + 0.01f);
-		TestFalse(FString::Printf(TEXT("Strike %d ended"), StrikeIndex), Hazard->IsStrikeActive());
-		TestEqual(FString::Printf(TEXT("AttackCount is %d after strike %d"), StrikeIndex, StrikeIndex),
-			Hazard->GetAttackCount(), StrikeIndex);
-
-		const float ExpectedInterval = FMath::Max(MinInterval, InitialInterval - StrikeIndex * ReductionPerStrike);
-		const float ScheduledInterval = Hazard->GetAttackTimerRemaining();
-		TestEqual(
-			FString::Printf(TEXT("Next interval after strike %d matches cadence formula"), StrikeIndex),
-			ScheduledInterval,
-			ExpectedInterval,
-			0.02f);
-
-		if (StrikeIndex >= 10)
-		{
-			TestEqual(
-				FString::Printf(TEXT("Interval is clamped to MinimumAttackInterval at AttackCount %d"), StrikeIndex),
-				ScheduledInterval,
-				MinInterval,
-				0.02f);
-		}
-
-		// Verify telegraph does not fire before ScheduledInterval and fires right after.
-		Match.AdvanceTimers(ScheduledInterval - 0.05f);
-		TestFalse(
-			FString::Printf(TEXT("Next telegraph after strike %d has not fired early"), StrikeIndex),
-			Hazard->GetWarningMesh()->IsVisible());
-		Match.AdvanceTimers(0.07f);
+	// Keep all 4 rats suspended cleanly above the hitbox volume (Z > 850) while verifying wave progression.
+	for (int32 PlayerIndex = 0; PlayerIndex < Match.Controllers.Num(); ++PlayerIndex)
+	{
+		Match.Rat(PlayerIndex)->GetCharacterMovement()->DisableMovement();
+		Match.Rat(PlayerIndex)->SetActorLocation(
+			FVector(-600.f + PlayerIndex * 400.f, 0.f, 950.f),
+			false,
+			nullptr,
+			ETeleportType::TeleportPhysics);
 	}
 
-	// Criterion 6: synchronous round finish directly inside ActivateStrike().
-	if (!TestTrue(TEXT("Telegraph is active before lethal strike test"), Hazard->GetWarningMesh()->IsVisible()))
+	int32 PreviousWavePaws = 0;
+	float PreviousWaveInterval = 10.f;
+	for (const FExpectedStage& Expected : Stages)
+	{
+		Hazard->SetRoundElapsedTimeForTesting(Expected.ElapsedSeconds);
+		const int32 StagePaws = Hazard->GetCurrentWavePawCount();
+		const float StageInterval = Hazard->GetCurrentWaveInterval();
+		TestEqual(
+			FString::Printf(TEXT("Configured paws/wave at %.0fs"), Expected.ElapsedSeconds),
+			StagePaws,
+			Expected.ExpectedPaws);
+		TestEqual(
+			FString::Printf(TEXT("Configured wave interval at %.0fs"), Expected.ElapsedSeconds),
+			StageInterval,
+			Expected.ExpectedInterval,
+			0.001f);
+		TestTrue(TEXT("Wave paw count does not decrease across round"), StagePaws >= PreviousWavePaws);
+		TestTrue(TEXT("Wave interval strictly decreases across stages"), StageInterval < PreviousWaveInterval);
+		PreviousWavePaws = StagePaws;
+		PreviousWaveInterval = StageInterval;
+
+		// Wait for the next wave to spawn at this stage and verify spawned paw count & interval.
+		const int32 WaveCountBefore = Hazard->GetWaveCount();
+		Match.AdvanceTimers(Hazard->GetWaveTimerRemaining() + 0.02f);
+		TestEqual(TEXT("WaveCount advanced by 1"), Hazard->GetWaveCount(), WaveCountBefore + 1);
+		TestEqual(
+			FString::Printf(TEXT("Wave at %.0fs spawned %d paw(s)"), Expected.ElapsedSeconds, Expected.ExpectedPaws),
+			Hazard->GetLastWaveSpawnedCount(),
+			Expected.ExpectedPaws);
+		TestEqual(
+			FString::Printf(TEXT("Next wave timer at %.0fs matches stage interval"), Expected.ElapsedSeconds),
+			Hazard->GetWaveTimerRemaining(),
+			Expected.ExpectedInterval,
+			0.08f);
+		TestTrue(
+			TEXT("Arena preserves minimum safe area after wave spawn"),
+			Hazard->ComputeCurrentSafeAreaFraction() >= Hazard->GetMinSafeAreaFraction() - 0.01f);
+	}
+
+	// Reset back to stage 0 and wait for a clean lone telegraph on Slot 0 to test Criterion 6.
+	Hazard->SetRoundElapsedTimeForTesting(0.f);
+	Match.AdvanceTimers(Hazard->GetTelegraphDuration() + Hazard->GetActiveDuration() + 0.1f);
+	if (Hazard->GetTelegraphingPawCount() == 0)
+	{
+		Match.AdvanceTimers(Hazard->GetWaveTimerRemaining() + 0.02f);
+	}
+
+	int32 LethalSlot = INDEX_NONE;
+	for (int32 SlotIdx = 0; SlotIdx < Hazard->GetPawSlotCount(); ++SlotIdx)
+	{
+		if (Hazard->IsPawSlotTelegraphing(SlotIdx))
+		{
+			LethalSlot = SlotIdx;
+			break;
+		}
+	}
+	if (!TestTrue(TEXT("Telegraph is active before lethal strike test"), LethalSlot != INDEX_NONE))
 	{
 		return false;
 	}
@@ -394,26 +417,29 @@ bool FRatRaceCatPawsCadenceAndCleanupTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Two players alive before lethal strike"), Match.Mode->GetAlivePlayerCount(), 2);
 	TestEqual(TEXT("Round still Playing before lethal strike"), Match.Mode->GetMatchPhase(), ERatRaceMatchPhase::Playing);
 
-	// Place P3 inside the telegraph zone and P4 safely outside.
-	const FVector LethalCenter = Hazard->GetActorLocation();
+	// Place P3 inside the telegraph zone and P4 safely outside (restore walking movement).
+	Match.Rat(2)->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Match.Rat(3)->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	const FVector LethalCenter = Hazard->GetPawCenter(LethalSlot);
 	const TArray<FVector> LethalSafePoints = Match.FindSafePointsOutsideZone(
 		LethalCenter,
-		Hazard->GetHitbox()->GetScaledBoxExtent());
+		Hazard->GetPawHitbox(LethalSlot)->GetScaledBoxExtent());
 	Match.Rat(2)->SetActorLocation(FVector(LethalCenter.X, LethalCenter.Y, 350.f));
 	Match.Rat(3)->SetActorLocation(LethalSafePoints[0]);
 
-	// Trigger ActivateStrike() -> synchronous HandleHitboxOverlap -> FinishCurrentRound() -> StopCatPawsHazards().
-	Match.AdvanceTimers(Hazard->GetAttackTimerRemaining() + 0.01f);
+	// Trigger ActivatePawStrike() -> synchronous HandleHitboxOverlap -> FinishCurrentRound() -> StopCatPawsHazards().
+	Match.AdvanceTimers(Hazard->GetTelegraphDuration() + 0.05f);
 
 	TestEqual(TEXT("Lethal strike synchronously ends the round"), Match.Mode->GetMatchPhase(), ERatRaceMatchPhase::RoundResults);
 	TestEqual(TEXT("One survivor remains after lethal strike"), Match.Mode->GetAlivePlayerCount(), 1);
 	TestNull(TEXT("No active Cat Paws hazard remains after round finishes"), Match.Mode->GetActiveCatPawsHazard());
 	TestFalse(TEXT("Stopped hazard bRunning is false"), Hazard->IsRunning());
-	TestFalse(TEXT("Stopped hazard bStrikeActive is false"), Hazard->IsStrikeActive());
+	TestFalse(TEXT("Stopped hazard IsStrikeActive is false"), Hazard->IsStrikeActive());
+	TestEqual(TEXT("Stopped hazard has zero active paws"), Hazard->GetActivePawCount(), 0);
 	TestFalse(TEXT("Stopped hazard WarningMesh is hidden"), Hazard->GetWarningMesh()->IsVisible());
 	TestFalse(TEXT("Stopped hazard ImpactMesh is hidden"), Hazard->GetImpactMesh()->IsVisible());
 	TestEqual(TEXT("Stopped hazard Hitbox is NoCollision"), Hazard->GetHitbox()->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
-	TestFalse(TEXT("ActivateStrike does not re-arm AttackTimerHandle after synchronous StopHazards"), Hazard->IsAttackTimerActive());
+	TestFalse(TEXT("ActivatePawStrike does not re-arm timers after synchronous StopHazards"), Hazard->IsAttackTimerActive());
 
 	// Criterion 7: edge case StartHazards() with floor smaller than MinStrikeWidth,
 	// and repeated StartHazards() resetting visuals, collision, and AttackCount.
@@ -461,19 +487,21 @@ bool FRatRaceCatPawsCadenceAndCleanupTest::RunTest(const FString& Parameters)
 	Match.AdvanceTimers(EdgeCaseHazard->GetAttackTimerRemaining() + 0.01f);
 	TestEqual(TEXT("EdgeCaseHazard AttackCount is 1 after first strike"), EdgeCaseHazard->GetAttackCount(), 1);
 
-	// Strike 2: Interval -> BeginTelegraph -> ActivateStrike (ImpactMesh visible, Hitbox QueryOnly, bStrikeActive=true).
-	Match.AdvanceTimers(EdgeCaseHazard->GetAttackTimerRemaining() + 0.01f);
-	Match.AdvanceTimers(EdgeCaseHazard->GetAttackTimerRemaining() + 0.01f);
+	// Strike 2: Wave interval -> BeginTelegraph -> ActivateStrike (ImpactMesh visible, Hitbox QueryOnly, IsStrikeActive=true).
+	Match.AdvanceTimers(EdgeCaseHazard->GetWaveTimerRemaining() + 0.01f);
+	Match.AdvanceTimers(EdgeCaseHazard->GetTelegraphDuration() + 0.01f);
 	TestTrue(TEXT("EdgeCaseHazard is mid-strike before restart"), EdgeCaseHazard->IsStrikeActive());
 	TestTrue(TEXT("EdgeCaseHazard ImpactMesh is visible before restart"), EdgeCaseHazard->GetImpactMesh()->IsVisible());
 	TestEqual(TEXT("EdgeCaseHazard Hitbox is QueryOnly before restart"), EdgeCaseHazard->GetHitbox()->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
 
-	// Repeated StartHazards() must reset visuals, collision, strike state, and AttackCount.
+	// Repeated StartHazards() must reset visuals, collision, strike state, wave count, and AttackCount.
 	TestTrue(TEXT("Repeated StartHazards succeeds"),
 		EdgeCaseHazard->StartHazards(EdgeCaseArenaCenter, ValidFloor, 250.f));
 	TestTrue(TEXT("Restarted hazard is running"), EdgeCaseHazard->IsRunning());
-	TestFalse(TEXT("Restarted hazard resets bStrikeActive"), EdgeCaseHazard->IsStrikeActive());
+	TestFalse(TEXT("Restarted hazard resets IsStrikeActive"), EdgeCaseHazard->IsStrikeActive());
 	TestEqual(TEXT("Restarted hazard resets AttackCount to 0"), EdgeCaseHazard->GetAttackCount(), 0);
+	TestEqual(TEXT("Restarted hazard resets WaveCount to 0"), EdgeCaseHazard->GetWaveCount(), 0);
+	TestEqual(TEXT("Restarted hazard resets active paws to 0"), EdgeCaseHazard->GetActivePawCount(), 0);
 	TestFalse(TEXT("Restarted hazard hides WarningMesh"), EdgeCaseHazard->GetWarningMesh()->IsVisible());
 	TestFalse(TEXT("Restarted hazard hides ImpactMesh"), EdgeCaseHazard->GetImpactMesh()->IsVisible());
 	TestEqual(TEXT("Restarted hazard resets Hitbox to NoCollision"), EdgeCaseHazard->GetHitbox()->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
@@ -484,6 +512,159 @@ bool FRatRaceCatPawsCadenceAndCleanupTest::RunTest(const FString& Parameters)
 		0.02f);
 
 	EdgeCaseHazard->StopHazards();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceCatPawsMultiPawEscalationPauseAndCleanupTest,
+	"RatRace.CatPaws.EscalatingWavesIndependentStatesPauseAndCleanup",
+	CatPawsTestFlags)
+
+bool FRatRaceCatPawsMultiPawEscalationPauseAndCleanupTest::RunTest(const FString& Parameters)
+{
+	FRatRaceCatPawsTestMatch Match;
+	if (!Match.Start(*this) || !Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+
+	ARatRaceCatPawsHazard* Hazard = Match.Mode->GetActiveCatPawsHazard();
+	if (!TestNotNull(TEXT("Cat Paws hazard active"), Hazard))
+	{
+		return false;
+	}
+
+	// Keep rats suspended above hitbox height so accidental gravity drops cannot flake wave-state assertions.
+	for (int32 i = 0; i < Match.Controllers.Num(); ++i)
+	{
+		Match.Rat(i)->GetCharacterMovement()->DisableMovement();
+		Match.Rat(i)->SetActorLocation(FVector(-600.f + i * 400.f, 0.f, 950.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	// 1. Jump to peak difficulty (75-100%, 3 paws/wave, 1.0s interval) and verify overlapping independent waves.
+	Hazard->SetRoundElapsedTimeForTesting(50.f);
+	TestEqual(TEXT("Peak difficulty spawns 3 paws per wave"), Hazard->GetCurrentWavePawCount(), 3);
+	TestEqual(TEXT("Peak difficulty wave interval is 1.0s"), Hazard->GetCurrentWaveInterval(), 1.0f, 0.001f);
+
+	// Wave 1 at peak difficulty -> 3 telegraphing paws, 0 striking.
+	Match.AdvanceTimers(Hazard->GetWaveTimerRemaining() + 0.02f);
+	TestEqual(TEXT("Peak wave 1 spawns 3 telegraphing paws"), Hazard->GetTelegraphingPawCount(), 3);
+	TestEqual(TEXT("Peak wave 1 has 0 striking paws during telegraph"), Hazard->GetStrikingPawCount(), 0);
+	TestTrue(TEXT("Arena keeps safe dodge space during 3-paw telegraph"),
+		Hazard->ComputeCurrentSafeAreaFraction() >= Hazard->GetMinSafeAreaFraction() - 0.01f);
+
+	// Advance 1.05s: Wave 1 transitions to Striking (0.65s active) AND Wave 2 spawns into Telegraph (1.0s)!
+	// This exercises genuinely independent simultaneous paw states (Striking + Telegraph at the same time).
+	Match.AdvanceTimers(1.05f);
+	const int32 StrikingCount = Hazard->GetStrikingPawCount();
+	const int32 TelegraphCount = Hazard->GetTelegraphingPawCount();
+	TestTrue(TEXT("Wave 1 paws are striking while Wave 2 paws telegraph"), StrikingCount >= 1 && TelegraphCount >= 1);
+	TestTrue(TEXT("Total simultaneous active paws respects configured cap"),
+		Hazard->GetActivePawCount() <= Hazard->GetMaxSimultaneousPaws());
+	TestTrue(TEXT("Combined overlapping waves still leave safe dodge space"),
+		Hazard->ComputeCurrentSafeAreaFraction() >= Hazard->GetMinSafeAreaFraction() - 0.01f);
+
+	// Find one striking slot and one telegraphing slot to verify independent damage/no-damage behavior.
+	int32 StrikingSlot = INDEX_NONE;
+	int32 TelegraphSlot = INDEX_NONE;
+	for (int32 SlotIdx = 0; SlotIdx < Hazard->GetPawSlotCount(); ++SlotIdx)
+	{
+		if (StrikingSlot == INDEX_NONE && Hazard->IsPawSlotStriking(SlotIdx))
+		{
+			StrikingSlot = SlotIdx;
+		}
+		if (TelegraphSlot == INDEX_NONE && Hazard->IsPawSlotTelegraphing(SlotIdx))
+		{
+			TelegraphSlot = SlotIdx;
+		}
+	}
+	if (!TestTrue(TEXT("Both an active striking slot and a separate telegraphing slot exist"),
+		StrikingSlot != INDEX_NONE && TelegraphSlot != INDEX_NONE))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Telegraph slot hitbox is NoCollision"),
+		Hazard->GetPawHitbox(TelegraphSlot)->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+	TestEqual(TEXT("Striking slot hitbox is QueryOnly"),
+		Hazard->GetPawHitbox(StrikingSlot)->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
+
+	// Place P0 inside a telegraphing zone that is NOT covered by any striking zone -> must survive!
+	// Place P1 inside the striking zone -> eliminated once (never double-eliminated).
+	const FVector TelegraphPos = Hazard->GetPawCenter(TelegraphSlot) + FVector(0.f, 0.f, 350.f);
+	bool bTelegraphCenterOverlapsStrike = false;
+	for (int32 SlotIdx = 0; SlotIdx < Hazard->GetPawSlotCount(); ++SlotIdx)
+	{
+		if (Hazard->IsPawSlotStriking(SlotIdx))
+		{
+			const FVector StrikePos = Hazard->GetPawCenter(SlotIdx);
+			const FVector StrikeExt = Hazard->GetPawHitbox(SlotIdx)->GetScaledBoxExtent();
+			if (FMath::Abs(TelegraphPos.X - StrikePos.X) <= StrikeExt.X + 45.f
+				&& FMath::Abs(TelegraphPos.Y - StrikePos.Y) <= StrikeExt.Y + 45.f)
+			{
+				bTelegraphCenterOverlapsStrike = true;
+				break;
+			}
+		}
+	}
+	if (!bTelegraphCenterOverlapsStrike)
+	{
+		Match.Rat(0)->SetActorLocation(TelegraphPos, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	const FVector StrikePos = Hazard->GetPawCenter(StrikingSlot) + FVector(0.f, 0.f, 350.f);
+	Match.Rat(1)->SetActorLocation(StrikePos, false, nullptr, ETeleportType::TeleportPhysics);
+	Match.AdvanceWorld(0.05f);
+
+	if (!bTelegraphCenterOverlapsStrike)
+	{
+		TestFalse(TEXT("Rat inside telegraph-only paw is not eliminated"), Match.Mode->IsPlayerEliminated(Match.Controllers[0]));
+	}
+	TestTrue(TEXT("Rat inside striking paw is eliminated"), Match.Mode->IsPlayerEliminated(Match.Controllers[1]));
+	TestEqual(TEXT("Exactly one rat eliminated (no duplicate elimination)"), Match.Mode->GetAlivePlayerCount(), 3);
+
+	// 2. Pause while multiple paws are mid-flight: ALL wave and slot timers must freeze!
+	const float WaveRemBeforePause = Hazard->GetWaveTimerRemaining();
+	const float EarliestRemBeforePause = Hazard->GetAttackTimerRemaining();
+	const int32 ActiveBeforePause = Hazard->GetActivePawCount();
+	const int32 AttackCountBeforePause = Hazard->GetAttackCount();
+	const int32 WaveCountBeforePause = Hazard->GetWaveCount();
+	TestTrue(TEXT("Pause opens cleanly during multi-paw wave"), Match.Mode->OpenPauseMenu());
+	Match.AdvanceWorld(2.5f);
+	TestEqual(TEXT("Wave timer frozen while paused"), Hazard->GetWaveTimerRemaining(), WaveRemBeforePause);
+	TestEqual(TEXT("Earliest paw state timer frozen while paused"), Hazard->GetAttackTimerRemaining(), EarliestRemBeforePause);
+	TestEqual(TEXT("Active paw count unchanged while paused"), Hazard->GetActivePawCount(), ActiveBeforePause);
+	TestEqual(TEXT("Attack count unchanged while paused"), Hazard->GetAttackCount(), AttackCountBeforePause);
+	TestEqual(TEXT("Wave count unchanged while paused"), Hazard->GetWaveCount(), WaveCountBeforePause);
+	TestTrue(TEXT("Resume closes pause cleanly"), Match.Mode->ResumeMatch());
+
+	// 3. Round end cleans up ALL paw slots/meshes/hitboxes/timers; next round restarts from 0% difficulty.
+	Match.Mode->FinishCurrentRound();
+	TestNull(TEXT("Hazard actor destroyed on round finish"), Match.Mode->GetActiveCatPawsHazard());
+	TestFalse(TEXT("Stopped hazard is not running"), Hazard->IsRunning());
+	TestEqual(TEXT("Stopped hazard clears all active paws"), Hazard->GetActivePawCount(), 0);
+	TestFalse(TEXT("Stopped hazard has no armed timers"), Hazard->IsAttackTimerActive());
+	for (int32 SlotIdx = 0; SlotIdx < Hazard->GetPawSlotCount(); ++SlotIdx)
+	{
+		TestFalse(TEXT("Every slot WarningMesh hidden after stop"), Hazard->GetPawWarningMesh(SlotIdx)->IsVisible());
+		TestFalse(TEXT("Every slot ImpactMesh hidden after stop"), Hazard->GetPawImpactMesh(SlotIdx)->IsVisible());
+		TestEqual(TEXT("Every slot Hitbox NoCollision after stop"),
+			Hazard->GetPawHitbox(SlotIdx)->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+	}
+
+	// Advance to Round 2 Playing: difficulty must restart at stage 0 (1 paw, 2.5s interval).
+	if (!Match.AdvanceTo(*this, ERatRaceMatchPhase::Countdown) ||
+		!Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	ARatRaceCatPawsHazard* Round2Hazard = Match.Mode->GetActiveCatPawsHazard();
+	if (!TestNotNull(TEXT("Round 2 creates fresh Cat Paws hazard"), Round2Hazard))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Round 2 restarts at 1 paw per wave"), Round2Hazard->GetCurrentWavePawCount(), 1);
+	TestEqual(TEXT("Round 2 restarts at 2.5s wave interval"), Round2Hazard->GetCurrentWaveInterval(), 2.5f, 0.001f);
+	TestEqual(TEXT("Round 2 starts with 0 waves"), Round2Hazard->GetWaveCount(), 0);
 	return true;
 }
 

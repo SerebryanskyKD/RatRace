@@ -60,9 +60,12 @@ protected:
 	float BreakDistance = 500.f;
 
 private:
-	void ApplyPull();
+	void ApplyPull(float DeltaTime);
+	void SuspendOwnerOrientationToMovement();
+	void RestoreOwnerOrientationToMovement();
 
 	TWeakObjectPtr<URatRaceTailComponent> HeldTail;
 	TWeakObjectPtr<URatRaceTailComponent> Holder;
+	bool bHasSavedOrientationOverride = false;
 	bool bOriginalOrientRotationToMovement = true;
 };

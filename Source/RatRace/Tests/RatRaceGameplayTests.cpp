@@ -6,6 +6,7 @@
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
+#include "../RatRaceCatPawsHazard.h"
 #include "../RatRaceCharacter.h"
 #include "../RatRaceGameMode.h"
 #include "../RatRaceTailComponent.h"
@@ -455,6 +456,130 @@ bool FRatRaceEliminatedTailTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("Elimination clears target holder"), Target->GetHolder());
 	TestEqual(TEXT("Elimination restores orientation setting"), Movement->bOrientRotationToMovement, bOriginalOrientation);
 	TestFalse(TEXT("Eliminated characters cannot be grabbed"), Grabber->TryGrab());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRatRaceTailGrabberBackwardMovementTest, "RatRace.World.Tail.GrabberFacingAndBackwardPull", GameplayTestFlags)
+
+bool FRatRaceTailGrabberBackwardMovementTest::RunTest(const FString& Parameters)
+{
+	FRatRaceTestMatch Match;
+	if (!Match.Start(*this) || !Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+
+	// Stop Cat Paws hazards while testing tail-grab orientation so random strikes cannot flake movement checks.
+	if (ARatRaceCatPawsHazard* Hazard = Match.Mode->GetActiveCatPawsHazard())
+	{
+		Hazard->StopHazards();
+	}
+
+	ARatRaceCharacter* GrabberRat = Match.Rat(0);
+	ARatRaceCharacter* HeldRat = Match.Rat(1);
+	URatRaceTailComponent* GrabberTail = GrabberRat->GetTail();
+	UCharacterMovementComponent* GrabberMove = GrabberRat->GetCharacterMovement();
+	UCharacterMovementComponent* HeldMove = HeldRat->GetCharacterMovement();
+
+	TestTrue(TEXT("Grabber starts with bOrientRotationToMovement enabled"), GrabberMove->bOrientRotationToMovement);
+	TestTrue(TEXT("Held rat starts with bOrientRotationToMovement enabled"), HeldMove->bOrientRotationToMovement);
+
+	// Place Grabber on open floor facing +X and Held ahead of it along +X, then grab.
+	GrabberRat->SetActorLocationAndRotation(FVector(-600.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	HeldRat->SetActorLocationAndRotation(FVector(-400.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	Match.PlaceTargetTailAtDistance(80.f);
+	if (!TestTrue(TEXT("Grabber grabs Held's tail"), GrabberTail->TryGrab()))
+	{
+		return false;
+	}
+
+	TestFalse(TEXT("Grabber suspends bOrientRotationToMovement while holding tail"), GrabberMove->bOrientRotationToMovement);
+	TestFalse(TEXT("Held suspends bOrientRotationToMovement while being held"), HeldMove->bOrientRotationToMovement);
+
+	// Push normal non-inverted input AWAY from Held (-X): Grabber must walk backward (-X) while STILL facing +X toward Held!
+	const float GrabberStartX = GrabberRat->GetActorLocation().X;
+	const float HeldStartX = HeldRat->GetActorLocation().X;
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		GrabberRat->AddMovementInput(-FVector::ForwardVector, 1.f);
+		Match.World.TickTestWorld(0.02f);
+
+		const FVector ToHeld = (HeldRat->GetActorLocation() - GrabberRat->GetActorLocation()).GetSafeNormal2D();
+		const FVector GrabberForward = GrabberRat->GetActorForwardVector().GetSafeNormal2D();
+		TestTrue(TEXT("Grabber stays oriented toward Held while backing up"),
+			FVector::DotProduct(GrabberForward, ToHeld) > 0.95f);
+	}
+
+	TestTrue(TEXT("Grabber moved backward under non-inverted -X input"), GrabberRat->GetActorLocation().X < GrabberStartX - 30.f);
+	TestTrue(TEXT("Held rat was pulled backward along with Grabber"), HeldRat->GetActorLocation().X < HeldStartX - 5.f);
+
+	// Release restores orientation on BOTH Grabber and Held, and normal movement turns Grabber toward -X again.
+	GrabberTail->Release();
+	TestTrue(TEXT("Release restores Grabber bOrientRotationToMovement"), GrabberMove->bOrientRotationToMovement);
+	TestTrue(TEXT("Release restores Held bOrientRotationToMovement"), HeldMove->bOrientRotationToMovement);
+
+	for (int32 Frame = 0; Frame < 20; ++Frame)
+	{
+		GrabberRat->AddMovementInput(-FVector::ForwardVector, 1.f);
+		Match.World.TickTestWorld(0.02f);
+	}
+	TestTrue(TEXT("After release, Grabber turns naturally toward -X movement direction"),
+		FVector::DotProduct(GrabberRat->GetActorForwardVector().GetSafeNormal2D(), -FVector::ForwardVector) > 0.8f);
+
+	// Verify orientation restoration when Held is eliminated while grabbed.
+	GrabberRat->SetActorLocationAndRotation(FVector(-600.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	HeldRat->SetActorLocationAndRotation(FVector(-400.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	Match.PlaceTargetTailAtDistance(80.f);
+	if (!TestTrue(TEXT("Re-grab before Held elimination"), GrabberTail->TryGrab()))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Grabber orientation suspended again"), GrabberMove->bOrientRotationToMovement);
+	Match.Mode->EliminatePlayerForRound(Match.Controllers[1]);
+	TestFalse(TEXT("Held elimination breaks grab"), GrabberTail->IsHoldingTail());
+	TestTrue(TEXT("Held elimination restores Grabber bOrientRotationToMovement"), GrabberMove->bOrientRotationToMovement);
+	TestTrue(TEXT("Held elimination restores Held bOrientRotationToMovement"), HeldMove->bOrientRotationToMovement);
+
+	// Verify orientation restoration when Grabber is eliminated while holding P2.
+	ARatRaceCharacter* Rat2 = Match.Rat(2);
+	GrabberRat->SetActorLocationAndRotation(FVector(-600.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	Rat2->SetActorLocationAndRotation(FVector(-400.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	const FVector DesiredTailLoc = GrabberTail->GetGrabPointLocation() + FVector::ForwardVector * 80.f;
+	Rat2->SetActorLocation(Rat2->GetActorLocation() + DesiredTailLoc - Rat2->GetTail()->GetComponentLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+	if (!TestTrue(TEXT("Grab P2 before Grabber elimination"), GrabberTail->TryGrab()))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Grabber orientation suspended while holding P2"), GrabberMove->bOrientRotationToMovement);
+	TestFalse(TEXT("P2 orientation suspended while held"), Rat2->GetCharacterMovement()->bOrientRotationToMovement);
+	Match.Mode->EliminatePlayerForRound(Match.Controllers[0]);
+	TestFalse(TEXT("Grabber elimination breaks grab"), GrabberTail->IsHoldingTail());
+	TestTrue(TEXT("Grabber elimination restores Grabber bOrientRotationToMovement"), GrabberMove->bOrientRotationToMovement);
+	TestTrue(TEXT("Grabber elimination restores P2 bOrientRotationToMovement"), Rat2->GetCharacterMovement()->bOrientRotationToMovement);
+
+	// Verify orientation restoration on round end & rematch.
+	Match.Mode->FinishCurrentRound();
+	if (!Match.AdvanceTo(*this, ERatRaceMatchPhase::Countdown) ||
+		!Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	if (ARatRaceCatPawsHazard* Round2Hazard = Match.Mode->GetActiveCatPawsHazard())
+	{
+		Round2Hazard->StopHazards();
+	}
+	GrabberRat->SetActorLocationAndRotation(FVector(-600.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	HeldRat->SetActorLocationAndRotation(FVector(-400.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	Match.PlaceTargetTailAtDistance(80.f);
+	if (!TestTrue(TEXT("Grab in Round 2 before round end"), GrabberTail->TryGrab()))
+	{
+		return false;
+	}
+	Match.Mode->FinishCurrentRound();
+	TestFalse(TEXT("Round end breaks grab"), GrabberTail->IsHoldingTail());
+	TestTrue(TEXT("Round end restores Grabber bOrientRotationToMovement"), GrabberMove->bOrientRotationToMovement);
+	TestTrue(TEXT("Round end restores Held bOrientRotationToMovement"), HeldMove->bOrientRotationToMovement);
+
 	return true;
 }
 
