@@ -2,6 +2,8 @@
 
 All measurements below were captured on **packaged Windows x64 Development (DX12)** builds using Unreal Engine 5.7's built-in `CsvProfile -csvGpuStats`.
 
+**Measured Build Commits:** `v6.1` (`dc0a914`), `v7` (`39d98a1` / `a43aac1`, `v0.1.0-alpha.2`), `v8` (`3da06a5`, `v0.1.0-alpha.3`).
+
 > **Disclaimer:** These results reflect a **single reference laptop** and automated windowed captures without live player input. They are **not** minimum system requirements and do **not** guarantee equivalent frame rates on other GPUs, CPUs, drivers, resolutions, or power states.
 
 ---
