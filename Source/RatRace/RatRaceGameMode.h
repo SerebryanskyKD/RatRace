@@ -226,6 +226,9 @@ public:
 	float GetPhaseTimeRemaining() const;
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	float GetRoundDuration() const { return RoundDuration; }
+
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	int32 GetPlayerScore(int32 PlayerIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")

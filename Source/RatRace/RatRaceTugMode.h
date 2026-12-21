@@ -60,12 +60,15 @@ private:
 		int32 Cue = INDEX_NONE;
 		FString CueLabel;
 		ECueResult Result = ECueResult::Pending;
+		bool bSavedOrientRotation = false;
+		bool bOriginalOrientRotationToMovement = true;
 	};
 
 	void AdvanceTimeline(double Elapsed);
 	void ResolveCue(FParticipant& Player, ECueResult Result);
 	int32 DropUnsupportedPlayers(double Elapsed);
 	void UpdateArena(double Elapsed, float DeltaSeconds);
+	void RestoreAllParticipantOrientations();
 
 	TWeakObjectPtr<ARatRaceTugArena> TugArena;
 	TArray<FParticipant> Participants;

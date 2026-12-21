@@ -29,6 +29,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
@@ -1458,6 +1459,98 @@ bool FRatRacePerformanceProfileAndCleanupTest::RunTest(const FString& Parameters
 	Session.GameInstance->ResetLobbyForMainMenu();
 	TestEqual(TEXT("Menu reset leaves 1 local player"), Session.GameInstance->GetJoinedPlayerCount(), 1);
 	TestFalse(TEXT("Menu reset leaves Random Match inactive"), Session.GameInstance->IsRandomMatchActive());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRaceTugOutwardOrientationAndRestoreTest,
+	"RatRace.TugOfWar.OutwardOrientationAndRestore",
+	RotationTestFlags)
+
+bool FRatRaceTugOutwardOrientationAndRestoreTest::RunTest(const FString& Parameters)
+{
+	// 1. Check all roster sizes (2, 3, 4) and every position: rats must face AWAY from the center hole.
+	for (const int32 Count : { 2, 3, 4 })
+	{
+		FRatRaceRotationTestSession Session;
+		ARatRaceTugMode* Mode = Session.StartTugArena(*this, Count);
+		if (!TestNotNull(TEXT("Tug mode starts"), Mode) || !Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+		{
+			return false;
+		}
+
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			ARatRacePlayerController* PC = Session.GetPlayer(Index);
+			ARatRaceCharacter* Rat = PC ? Cast<ARatRaceCharacter>(PC->GetPawn()) : nullptr;
+			if (!TestNotNull(TEXT("Tug rat valid"), Rat))
+			{
+				return false;
+			}
+
+			const FVector Outward = ARatRaceTugArena::PlayerDirection(Index, Count).GetSafeNormal2D();
+			const FVector Forward = Rat->GetActorForwardVector().GetSafeNormal2D();
+			TestTrue(
+				FString::Printf(TEXT("%dP slot %d faces outward from center hole"), Count, Index),
+				FVector::DotProduct(Forward, Outward) > 0.999f);
+			TestFalse(
+				FString::Printf(TEXT("%dP slot %d suspends bOrientRotationToMovement during round"), Count, Index),
+				Rat->GetCharacterMovement()->bOrientRotationToMovement);
+		}
+
+		// 2. Verify forward pull on QTE success AND backward pull on wrong key & miss preserve outward orientation.
+		ARatRaceCharacter* Rat0 = Cast<ARatRaceCharacter>(Session.GetPlayer(0)->GetPawn());
+		ARatRaceCharacter* Rat1 = Cast<ARatRaceCharacter>(Session.GetPlayer(1)->GetPawn());
+		const FVector Outward0 = ARatRaceTugArena::PlayerDirection(0, Count).GetSafeNormal2D();
+		const FVector Outward1 = ARatRaceTugArena::PlayerDirection(1, Count).GetSafeNormal2D();
+		const float StartDist0 = Rat0->GetActorLocation().Size2D();
+		const float StartDist1 = Rat1->GetActorLocation().Size2D();
+
+		const FRatRaceMatchHudState Hud = Mode->BuildMatchHudState();
+		const int32 Cue0 = FindActiveCue(Hud, 0);
+		const int32 Cue1 = FindActiveCue(Hud, 1);
+		if (!TestTrue(TEXT("Valid active cues for P0 and P1"), Cue0 >= 0 && Cue1 >= 0))
+		{
+			return false;
+		}
+
+		// P0 succeeds (moves outward), P1 submits wrong key (pulled backward toward hole).
+		TestTrue(TEXT("P0 submits correct cue"), Mode->SubmitCue(Session.GetPlayer(0), INDEX_NONE, Cue0));
+		TestTrue(TEXT("P1 submits wrong cue"), Mode->SubmitCue(Session.GetPlayer(1), INDEX_NONE, (Cue1 + 1) % ARatRaceTugMode::CueCount));
+
+		for (int32 Frame = 0; Frame < 12; ++Frame)
+		{
+			Session.TickWorld(0.05f);
+			TestTrue(TEXT("P0 maintains outward facing while moving forward"),
+				FVector::DotProduct(Rat0->GetActorForwardVector().GetSafeNormal2D(), Outward0) > 0.999f);
+			TestTrue(TEXT("P1 maintains outward facing while pulled backward toward hole"),
+				FVector::DotProduct(Rat1->GetActorForwardVector().GetSafeNormal2D(), Outward1) > 0.999f);
+		}
+
+		TestTrue(TEXT("P0 moved outward after successful QTE"), Rat0->GetActorLocation().Size2D() > StartDist0 + 10.f);
+		TestTrue(TEXT("P1 was pulled inward toward center after wrong QTE"), Rat1->GetActorLocation().Size2D() < StartDist1 - 10.f);
+
+		// Wait for next cue window and let P1 miss it (another backward pull) -> still faces outward.
+		const float DistBeforeMiss = Rat1->GetActorLocation().Size2D();
+		for (int32 Frame = 0; Frame < 35; ++Frame)
+		{
+			Session.TickWorld(0.1f);
+		}
+		TestTrue(TEXT("P1 pulled further inward after missed QTE"), Rat1->GetActorLocation().Size2D() < DistBeforeMiss - 5.f);
+		TestTrue(TEXT("P1 still faces outward after missed QTE pull"),
+			FVector::DotProduct(Rat1->GetActorForwardVector().GetSafeNormal2D(), Outward1) > 0.999f);
+
+		// 3. Round end restores normal bOrientRotationToMovement on all rats.
+		Mode->FinishCurrentRound();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Session.GetPlayer(Index)->GetPawn());
+			TestTrue(
+				FString::Printf(TEXT("%dP slot %d restores bOrientRotationToMovement after round end"), Count, Index),
+				Rat && Rat->GetCharacterMovement()->bOrientRotationToMovement);
+		}
+	}
+
 	return true;
 }
 

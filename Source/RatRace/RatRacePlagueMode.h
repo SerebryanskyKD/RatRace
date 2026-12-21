@@ -103,9 +103,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plague Rat|Balance", meta = (ClampMin = "0"))
 	float BiteCooldownDuration = 1.25f;
 
-	/** Movement speed multiplier applied to the current plague rat. */
+	/** Movement speed multiplier applied to the current plague rat (+20% over base walk speed). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plague Rat|Balance", meta = (ClampMin = "0.5", ClampMax = "2.0"))
-	float PlagueSpeedMultiplier = 1.12f;
+	float PlagueSpeedMultiplier = 1.20f;
 
 	/** Duration (seconds) of the visual ring burst effect on plague transfer. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Plague Rat|Visual", meta = (ClampMin = "0"))

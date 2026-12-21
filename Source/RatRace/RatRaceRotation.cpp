@@ -34,7 +34,7 @@ namespace RatRaceMiniGames
 			FRatRaceMiniGameDef& PlagueRat = Entries.AddDefaulted_GetRef();
 			PlagueRat.Id = PlagueRatId();
 			PlagueRat.Title = FText::FromString(TEXT("Plague Rat"));
-			PlagueRat.LobbyRules = FText::FromString(TEXT("Rules: One rat starts plagued. Bite another rat (E / RT) to pass it on. Whoever is plagued at 0s loses; healthy rats earn 1 point."));
+			PlagueRat.LobbyRules = FText::FromString(TEXT("Rules: 30s round. One rat starts plagued (+20% speed). Bite another rat (E / RT) to pass it on. Whoever is plagued at 0s loses; healthy rats earn 1 point."));
 			PlagueRat.MapPath = TEXT("/Game/coop/maps/L_PlagueRat");
 
 			FRatRaceMiniGameDef& TugOfWar = Entries.AddDefaulted_GetRef();

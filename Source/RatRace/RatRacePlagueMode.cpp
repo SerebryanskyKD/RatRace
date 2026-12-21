@@ -20,10 +20,10 @@ namespace RatRacePlagueVisual
 ARatRacePlagueMode::ARatRacePlagueMode()
 {
 	RoundTitle = FText::FromString(TEXT("Plague Rat"));
-	RoundRulesText = FText::FromString(TEXT("One rat is plagued! Bite another rat (E / RT) to pass the plague. Whoever is plagued when time ends loses; healthy rats earn 1 point."));
+	RoundRulesText = FText::FromString(TEXT("30s round! The plagued rat is 20% faster. Bite another rat (E / RT) to pass the plague. Whoever is plagued at 0s loses; healthy rats earn 1 point."));
 	ControlsHintText = FText::FromString(TEXT("Move: Left Stick / WASD  |  Jump: A / Space  |  Bite / Grab: RT / E  |  Pause: Start / Esc"));
 
-	RoundDuration = 45.f;
+	RoundDuration = 30.f;
 
 	// Spread 8 safe open-floor spawn candidates around the arena (all clear of ArenaBuilder platforms)
 	// so each round places players in randomized parts of the arena per the GDD.

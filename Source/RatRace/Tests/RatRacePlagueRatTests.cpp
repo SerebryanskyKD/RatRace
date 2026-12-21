@@ -1101,4 +1101,116 @@ bool FRatRacePlaguePackagingConfigTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRacePlagueBalanceDurationAndSpeedTest,
+	"RatRace.Plague.BalanceRoundDurationAndSpeedBonus",
+	PlagueTestFlags)
+
+bool FRatRacePlagueBalanceDurationAndSpeedTest::RunTest(const FString& Parameters)
+{
+	FRatRacePlagueTestSession Session;
+	if (!Session.StartMenuWorld(*this) ||
+		!Session.ConfigureLobbyAndLaunchMode(*this, 3, 1, ARatRacePlagueMode::StaticClass()))
+	{
+		return false;
+	}
+
+	ARatRacePlagueMode* Mode = Cast<ARatRacePlagueMode>(Session.CurrentWorld->GetAuthGameMode());
+	if (!TestNotNull(TEXT("Plague Mode active"), Mode))
+	{
+		return false;
+	}
+
+	// 1. Verify agreed balance parameters: 30s round duration and +20% speed multiplier.
+	TestEqual(TEXT("Plague Rat active round duration is 30 seconds"), Mode->GetRoundDuration(), 30.f, 0.001f);
+	TestEqual(TEXT("Plague Rat speed multiplier is 1.20 (+20%)"), Mode->GetPlagueSpeedMultiplier(), 1.20f, 0.001f);
+	TestTrue(TEXT("Plague Rat rules text reflects 30s round and 20% speed bonus"),
+		Mode->GetRoundRulesText().ToString().Contains(TEXT("30s"))
+		&& Mode->GetRoundRulesText().ToString().Contains(TEXT("20%")));
+
+	Mode->SetNextRoundForcedPlaguePlayerIndex(0);
+	if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+
+	const FRatRaceMatchHudState StartHud = Mode->BuildMatchHudState();
+	TestTrue(TEXT("HUD timer starts at 30 seconds (within 29..30s after entering Playing)"),
+		StartHud.DisplaySeconds >= 29 && StartHud.DisplaySeconds <= 30);
+
+	ARatRacePlayerController* PC[3] = { Session.GetArenaPC(0), Session.GetArenaPC(1), Session.GetArenaPC(2) };
+	ARatRaceCharacter* Rat[3] = { Session.GetRat(0), Session.GetRat(1), Session.GetRat(2) };
+	if (!TestNotNull(TEXT("Rat0 valid"), Rat[0]) || !TestNotNull(TEXT("Rat1 valid"), Rat[1]) || !TestNotNull(TEXT("Rat2 valid"), Rat[2]))
+	{
+		return false;
+	}
+
+	const float BaseSpeed = Rat[0]->GetBaseWalkSpeed();
+	const float ExpectedPlagueSpeed = BaseSpeed * 1.20f;
+	TestEqual(TEXT("Initial plague rat P0 has exact +20% walk speed"),
+		Rat[0]->GetCharacterMovement()->MaxWalkSpeed, ExpectedPlagueSpeed, 0.5f);
+	TestEqual(TEXT("Healthy rat P1 has base 1.0x walk speed"),
+		Rat[1]->GetCharacterMovement()->MaxWalkSpeed, BaseSpeed, 0.5f);
+	TestEqual(TEXT("Healthy rat P2 has base 1.0x walk speed"),
+		Rat[2]->GetCharacterMovement()->MaxWalkSpeed, BaseSpeed, 0.5f);
+
+	// 2. Repeated role transfers (P0 -> P1 -> P0 -> P2) must NEVER accumulate speed bonuses,
+	// must immediately restore 1.0x on former plague rat, and must restore exact 1.20x after stun clears.
+	const int32 TransferSequence[][2] = { { 0, 1 }, { 1, 0 }, { 0, 2 } };
+	for (const auto& Pair : TransferSequence)
+	{
+		const int32 Attacker = Pair[0];
+		const int32 Victim = Pair[1];
+		Rat[Attacker]->SetActorLocation(FVector(-600.f, -900.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Rat[Victim]->SetActorLocation(FVector(-500.f, -900.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		for (int32 Other = 0; Other < 3; ++Other)
+		{
+			if (Other != Attacker && Other != Victim)
+			{
+				Rat[Other]->SetActorLocation(FVector(600.f, 900.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+
+		if (!TestTrue(TEXT("Plague bite transfers role"), Mode->TryPlagueBite(PC[Attacker])))
+		{
+			return false;
+		}
+
+		// Former plague rat returns immediately to 1.0x; new plague rat is stunned (0 speed) with 1.20x stored.
+		TestEqual(TEXT("Former plague rat speed multiplier reset to 1.0x"), Rat[Attacker]->GetSpeedMultiplier(), 1.f, 0.001f);
+		TestEqual(TEXT("Former plague rat MaxWalkSpeed reset to base"), Rat[Attacker]->GetCharacterMovement()->MaxWalkSpeed, BaseSpeed, 0.5f);
+		TestEqual(TEXT("New plague rat speed multiplier is exact 1.20x (no stacking)"), Rat[Victim]->GetSpeedMultiplier(), 1.20f, 0.001f);
+		TestEqual(TEXT("Stunned new plague rat MaxWalkSpeed is 0 during stun"), Rat[Victim]->GetCharacterMovement()->MaxWalkSpeed, 0.f, 0.01f);
+
+		// Wait out stun + cooldown (1.4s).
+		for (int32 Frame = 0; Frame < 28; ++Frame)
+		{
+			Session.TickWorld(0.05f);
+		}
+		TestFalse(TEXT("Stun cleared after BiteStunDuration"), Mode->IsPlayerStunned(PC[Victim]));
+		TestEqual(TEXT("Recovered plague rat MaxWalkSpeed is exact 1.20x"),
+			Rat[Victim]->GetCharacterMovement()->MaxWalkSpeed, ExpectedPlagueSpeed, 0.5f);
+
+		for (int32 Idx = 0; Idx < 3; ++Idx)
+		{
+			if (Idx != Victim)
+			{
+				TestEqual(TEXT("Every healthy rat stays at exact 1.0x speed"),
+					Rat[Idx]->GetCharacterMovement()->MaxWalkSpeed, BaseSpeed, 0.5f);
+			}
+		}
+	}
+
+	// 3. Round end clears speed bonus from all rats so it never persists after the round.
+	Mode->FinishCurrentRound();
+	Session.TickWorld(0.016f);
+	for (int32 Idx = 0; Idx < 3; ++Idx)
+	{
+		TestEqual(TEXT("Speed multiplier reset to 1.0x after round end"), Rat[Idx]->GetSpeedMultiplier(), 1.f, 0.001f);
+		TestEqual(TEXT("MaxWalkSpeed reset to base after round end"), Rat[Idx]->GetCharacterMovement()->MaxWalkSpeed, BaseSpeed, 0.5f);
+	}
+
+	return true;
+}
+
 #endif

@@ -46,13 +46,16 @@ const FKey& ARatRaceTugMode::GetCueKey(int32 PlayerIndex, int32 CueIndex)
 FTransform ARatRaceTugMode::GetSpawnTransform(int32 PlayerIndex) const
 {
 	const int32 Count = ResolveTargetPlayerCount();
-	const FVector Location = ARatRaceTugArena::PlatformPosition(PlayerIndex % Count, Count, StartProgress);
+	const int32 SafeIndex = PlayerIndex % Count;
+	const FVector Location = ARatRaceTugArena::PlatformPosition(SafeIndex, Count, StartProgress);
+	const FVector OutwardDirection = ARatRaceTugArena::PlayerDirection(SafeIndex, Count);
 	const double CapsuleZ = Super::GetSpawnTransform(PlayerIndex).GetLocation().Z - (SpawnPoints.IsEmpty() ? 0.0 : SpawnPoints[PlayerIndex % SpawnPoints.Num()].Z);
-	return FTransform((-Location).Rotation(), Location + FVector(0.f, 0.f, CapsuleZ));
+	return FTransform(FRotator(0.f, OutwardDirection.Rotation().Yaw, 0.f), Location + FVector(0.f, 0.f, CapsuleZ));
 }
 
 void ARatRaceTugMode::ResetPlayersForRound()
 {
+	RestoreAllParticipantOrientations();
 	Super::ResetPlayersForRound();
 	TugArena = Cast<ARatRaceTugArena>(EnsureArena());
 	const int32 Count = GetActivePlayerCount();
@@ -69,7 +72,15 @@ void ARatRaceTugMode::ResetPlayersForRound()
 			Player.Controller = Controller;
 			Player.Progress = StartProgress;
 			Player.SpawnZ = Character->GetActorLocation().Z;
-			Character->GetCharacterMovement()->DisableMovement();
+			if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+			{
+				Player.bOriginalOrientRotationToMovement = Movement->bOrientRotationToMovement;
+				Player.bSavedOrientRotation = true;
+				Movement->bOrientRotationToMovement = false;
+				Movement->DisableMovement();
+			}
+			const FVector OutwardDirection = ARatRaceTugArena::PlayerDirection(Index, Count);
+			Character->SetActorRotation(FRotator(0.f, OutwardDirection.Rotation().Yaw, 0.f));
 		}
 	}
 	DroppedSections = 0;
@@ -102,10 +113,12 @@ void ARatRaceTugMode::EndRoundGameplay()
 	bRoundActive = false;
 	bCueWindowOpen = false;
 	NextCueEvent = 0.0;
+	RestoreAllParticipantOrientations();
 }
 
 void ARatRaceTugMode::OnMatchReset()
 {
+	RestoreAllParticipantOrientations();
 	Participants.Reset();
 	if (TugArena.IsValid())
 	{
@@ -266,9 +279,10 @@ void ARatRaceTugMode::UpdateArena(double Elapsed, float DeltaSeconds)
 			continue;
 		}
 		const FVector Direction = ARatRaceTugArena::PlayerDirection(Index, Participants.Num());
+		const FRotator OutwardRotation(0.f, Direction.Rotation().Yaw, 0.f);
 		const FVector Target = ARatRaceTugArena::PlatformPosition(Index, Participants.Num(), Player.Progress) + FVector(0.f, 0.f, Player.SpawnZ);
 		const FVector Position = FMath::VInterpTo(Pawn->GetActorLocation(), Target, DeltaSeconds, 12.f);
-		Pawn->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+		Pawn->SetActorLocationAndRotation(Position, OutwardRotation, false, nullptr, ETeleportType::TeleportPhysics);
 		RopeEnds[Index] = Position - Direction * 34.f - FVector(0.f, 0.f, 18.f);
 		Knot += Direction * (Player.Progress - StartProgress) * 24.f;
 		AttachedPlayers |= 1 << Index;
@@ -330,4 +344,23 @@ void ARatRaceTugMode::PopulateModeHudState(FRatRaceMatchHudState& State) const
 FString ARatRaceTugMode::BuildRoundResultsSummary() const
 {
 	return FString::Printf(TEXT("%s\nSections fallen: %d / 2"), *Super::BuildRoundResultsSummary(), DroppedSections);
+}
+
+void ARatRaceTugMode::RestoreAllParticipantOrientations()
+{
+	for (FParticipant& Player : Participants)
+	{
+		if (!Player.bSavedOrientRotation)
+		{
+			continue;
+		}
+
+		Player.bSavedOrientRotation = false;
+		APlayerController* Controller = Player.Controller.Get();
+		ACharacter* Character = Controller ? Cast<ACharacter>(Controller->GetPawn()) : nullptr;
+		if (UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr)
+		{
+			Movement->bOrientRotationToMovement = Player.bOriginalOrientRotationToMovement;
+		}
+	}
 }
