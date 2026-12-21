@@ -8,6 +8,7 @@ class ACameraActor;
 class ARatRaceArenaBuilder;
 class ARatRaceCatPawsHazard;
 class ARatRacePlayerController;
+class UCoopGameInstance;
 
 UENUM(BlueprintType)
 enum class ERatRaceMatchPhase : uint8
@@ -46,6 +47,12 @@ struct RATRACE_API FRatRacePlayerHudInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	bool bIsStunned = false;
+
+	FString QtePrompt;
+	FVector QteWorldLocation = FVector::ZeroVector;
+	FLinearColor QtePromptColor = FLinearColor::White;
+	float QteWindowFraction = 0.f;
+	int32 TugPlatformSection = 0;
 };
 
 USTRUCT(BlueprintType)
@@ -94,6 +101,10 @@ struct RATRACE_API FRatRaceMatchHudState
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	FString ModeStatusText;
+
+	/** Non-empty while a Random Match is running (e.g. "Random Match"). */
+	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
+	FString MatchModeLabel;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RatRace|HUD")
 	FText RematchHint;
@@ -202,7 +213,14 @@ public:
 	int32 GetCurrentRound() const { return CurrentRound; }
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
-	int32 GetTotalRounds() const { return FMath::Max(1, NumRounds); }
+	int32 GetTotalRounds() const;
+
+	/** Stable catalog id of the mini-game this mode implements (see RatRaceMiniGames). */
+	virtual FName GetMiniGameId() const;
+
+	/** True while this arena is one round of an active Random Match (shared scores, one round per arena). */
+	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
+	bool IsRandomMatchRound() const { return GetActiveRotationGameInstance() != nullptr; }
 
 	UFUNCTION(BlueprintPure, Category = "RatRace|Match")
 	float GetPhaseTimeRemaining() const;
@@ -305,6 +323,8 @@ protected:
 	virtual FString BuildRoundResultsSummary() const;
 	virtual void PopulateModeHudState(FRatRaceMatchHudState& State) const {}
 
+	ARatRaceArenaBuilder* EnsureArena();
+	int32 ResolveTargetPlayerCount() const;
 	int32 GetPlayerIndex(const AController* Controller) const;
 	void MarkPlayerEliminatedWithoutEndingRound(AController* Controller);
 
@@ -313,8 +333,6 @@ private:
 	void AssignGamepadsToPlayers();
 	void HandleInputDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId UserId, FInputDeviceId DeviceId);
 
-	ARatRaceArenaBuilder* EnsureArena();
-	int32 ResolveTargetPlayerCount() const;
 	void StartMatch();
 	void StartRoundCountdown();
 	void StartRound();
@@ -328,6 +346,13 @@ private:
 	void SyncPrimaryHudAndPauseFocus();
 	bool ExecuteReturnToMainMenu(const FString& TrimmedMapPath);
 	void AwardRoundPoints();
+
+	/** The game instance when a Random Match is active and the current round belongs to this mini-game. */
+	UCoopGameInstance* GetActiveRotationGameInstance() const;
+
+	/** Leaves this arena for the next Random Match arena (next round, or a rematch with bRestart). */
+	bool TravelToRotationMap(UCoopGameInstance& GameInstance, bool bRestart);
+	FString BuildScoreTotalsLine() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ARatRaceArenaBuilder> Arena;

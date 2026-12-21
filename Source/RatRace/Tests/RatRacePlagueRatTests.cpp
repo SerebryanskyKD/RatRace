@@ -471,8 +471,14 @@ bool FRatRacePlagueInitialSelectionAndVisualsTest::RunTest(const FString& Parame
 	TestEqual(TEXT("Card_MiniGame02 points to /Game/coop/maps/L_PlagueRat"), Card2Path, FString(TEXT("/Game/coop/maps/L_PlagueRat")));
 	TestTrue(TEXT("L_PlagueRat resolves to a valid map package"), UCoopGameInstance::IsValidMapPackagePath(Card2Path));
 
-	// Remaining unimplemented cards 3-5 must stay empty so they never launch nonexistent modes.
-	for (int32 Idx = 3; Idx <= 5; ++Idx)
+	// Card 3 points to Tug of War. Cards 4-5 placeholders keep their authored paths empty.
+	const UWidget* TugCard = MenuTree->FindWidget(TEXT("Card_MiniGame03"));
+	if (TestNotNull(TEXT("Tug of War card Card_MiniGame03 exists"), TugCard))
+	{
+		TestEqual(TEXT("Card_MiniGame03 points to /Game/coop/maps/L_TugOfWar"),
+			LevelMapProp->GetPropertyValue_InContainer(TugCard), FString(TEXT("/Game/coop/maps/L_TugOfWar")));
+	}
+	for (int32 Idx = 4; Idx <= 5; ++Idx)
 	{
 		const UWidget* UnusedCard = MenuTree->FindWidget(*FString::Printf(TEXT("Card_MiniGame%02d"), Idx));
 		if (TestNotNull(TEXT("Unused card exists"), UnusedCard))

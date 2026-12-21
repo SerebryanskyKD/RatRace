@@ -1,5 +1,7 @@
 #include "RatRaceHUD.h"
 
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -34,6 +36,11 @@ void ARatRaceHUD::BeginPlay()
 void ARatRaceHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (!IsPrimaryLocalPlayerHUD())
+	{
+		return;
+	}
+
 	const UWorld* World = GetWorld();
 	const ARatRaceGameMode* GameMode = World ? World->GetAuthGameMode<ARatRaceGameMode>() : nullptr;
 	if (bSuppressHudMount || !GameMode || GameMode->IsReturningToMainMenu())
@@ -46,6 +53,45 @@ void ARatRaceHUD::Tick(float DeltaSeconds)
 	if (!bIsHudWidgetMounted)
 	{
 		TryMountHudWidget();
+	}
+}
+
+void ARatRaceHUD::DrawHUD()
+{
+	Super::DrawHUD();
+	if (!Canvas || bSuppressHudMount || bIsPauseMenuMounted || !CachedHudState.bVisible || !IsPrimaryLocalPlayerHUD())
+	{
+		return;
+	}
+
+	const float Scale = FMath::Clamp(Canvas->ClipY / 720.f, 1.f, 1.5f);
+	UFont* Font = GEngine->GetMediumFont();
+	for (const FRatRacePlayerHudInfo& Player : CachedHudState.Players)
+	{
+		if (Player.QtePrompt.IsEmpty())
+		{
+			continue;
+		}
+		const FVector Screen = Project(Player.QteWorldLocation);
+		if (Screen.Z <= 0.f)
+		{
+			continue;
+		}
+		float Width = 0.f;
+		float Height = 0.f;
+		GetTextSize(Player.QtePrompt, Width, Height, Font, Scale);
+		const float BoxWidth = Width + 24.f * Scale;
+		const float BoxHeight = Height + 12.f * Scale;
+		const float X = FMath::Clamp(Screen.X - BoxWidth * 0.5f, 4.f, Canvas->ClipX - BoxWidth - 4.f);
+		const float Y = FMath::Clamp(Screen.Y - BoxHeight, 4.f, Canvas->ClipY - BoxHeight - 4.f);
+		DrawRect(FLinearColor(0.025f, 0.019f, 0.016f, 0.96f), X, Y, BoxWidth, BoxHeight);
+		DrawRect(Player.Color, X, Y, 4.f * Scale, BoxHeight);
+		DrawText(Player.QtePrompt, Player.QtePromptColor, X + 12.f * Scale, Y + 4.f * Scale, Font, Scale);
+		if (Player.QteWindowFraction > 0.f)
+		{
+			DrawRect(Player.Color, X + 4.f * Scale, Y + BoxHeight - 3.f * Scale,
+				(BoxWidth - 4.f * Scale) * Player.QteWindowFraction, 3.f * Scale);
+		}
 	}
 }
 

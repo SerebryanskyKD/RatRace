@@ -26,6 +26,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void ReceivedPlayer() override;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 	/** Restores GameOnly input mode, viewport capture/ignore flags, and Slate viewport focus for player 0. */
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
@@ -46,6 +47,7 @@ public:
 	bool HasGameplayMappingContext() const;
 
 	bool HasKeyboardMappings() const;
+	bool HasTugMappings() const;
 
 	UFUNCTION(BlueprintCallable, Category = "RatRace|Input")
 	bool RequestReturnToMainMenu();
@@ -76,6 +78,8 @@ protected:
 private:
 	void CreateInputActions();
 	void AddMappingContext();
+	void AddTugInput();
+	void HandleTugCue(int32 KeyboardPlayerIndex, int32 CueIndex);
 	void ViewArenaCamera();
 
 	void HandleMove(const FInputActionValue& Value);
@@ -104,6 +108,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> TugMappingContext;
+
+	TArray<uint32> TugBindingHandles;
 
 	TWeakObjectPtr<ULocalPlayer> RegisteredLocalPlayer;
 	TWeakObjectPtr<ARatRaceCharacter> ControlledRat;

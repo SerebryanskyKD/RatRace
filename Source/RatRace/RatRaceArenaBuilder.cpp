@@ -89,7 +89,17 @@ void ARatRaceArenaBuilder::BuildArena()
 		return;
 	}
 	bBuilt = true;
+	BuildPlaySpace();
+	SpawnCamera();
 
+	if (bSpawnLightsIfMissing)
+	{
+		SpawnLightsIfMissing();
+	}
+}
+
+void ARatRaceArenaBuilder::BuildPlaySpace()
+{
 	// Floor top sits at Z = 0; no walls so players can fall off the edges.
 	AddBox(TEXT("Floor"), FVector(0.f, 0.f, -FloorSize.Z * 0.5f), FloorSize, FloorColor);
 
@@ -97,13 +107,6 @@ void ARatRaceArenaBuilder::BuildArena()
 	{
 		const FRatRacePlatform& Platform = Platforms[i];
 		AddBox(*FString::Printf(TEXT("Platform_%d"), i), Platform.Center, Platform.Size, Platform.Color);
-	}
-
-	SpawnCamera();
-
-	if (bSpawnLightsIfMissing)
-	{
-		SpawnLightsIfMissing();
 	}
 }
 
@@ -118,10 +121,10 @@ float ARatRaceArenaBuilder::GetMaxSurfaceHeight() const
 	return GetActorTransform().TransformPosition(FVector(0.f, 0.f, MaxHeight)).Z;
 }
 
-UStaticMeshComponent* ARatRaceArenaBuilder::AddBox(const FName Name, const FVector& Center, const FVector& Size, const FLinearColor& Color)
+UStaticMeshComponent* ARatRaceArenaBuilder::AddBox(FName Name, const FVector& Center, const FVector& Size, const FLinearColor& Color, bool bMovable)
 {
 	UStaticMeshComponent* Box = NewObject<UStaticMeshComponent>(this, Name);
-	Box->SetMobility(EComponentMobility::Static);
+	Box->SetMobility(bMovable ? EComponentMobility::Movable : EComponentMobility::Static);
 	Box->SetStaticMesh(CubeMesh);
 	Box->SetupAttachment(RootComponent);
 	Box->SetRelativeLocation(Center);
@@ -219,6 +222,9 @@ void ARatRaceArenaBuilder::SpawnLightsIfMissing()
 		{
 			SunLight->SetMobility(EComponentMobility::Movable);
 			SunLight->bAtmosphereSunLight = true;
+			// Fit CSM tightly around the compact party arena to cut shadow pass cost while keeping crisp shadows.
+			SunLight->DynamicShadowDistanceMovableLight = 4500.f;
+			SunLight->DynamicShadowCascades = 2;
 		}
 		Sun->FinishSpawning(SunTransform);
 	}
@@ -235,9 +241,13 @@ void ARatRaceArenaBuilder::SpawnLightsIfMissing()
 		if (USkyLightComponent* SkyLight = Sky->GetLightComponent())
 		{
 			SkyLight->SetMobility(EComponentMobility::Movable);
-			// Real-time capture works with a movable sky light and no baked cubemap.
-			SkyLight->bRealTimeCapture = true;
+			// The sky never changes mid-match; capture once on spawn instead of re-capturing every frame.
+			SkyLight->bRealTimeCapture = false;
 		}
 		Sky->FinishSpawning(FTransform::Identity);
+		if (USkyLightComponent* SkyLight = Sky->GetLightComponent())
+		{
+			SkyLight->RecaptureSky();
+		}
 	}
 }

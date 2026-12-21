@@ -24,7 +24,8 @@ enum class ERatRaceLobbyButtonAction : uint8
 	TogglePlayerReady,
 	LeavePlayer,
 	JoinNextPlayer,
-	StartMatch
+	StartMatch,
+	SelectRandomMatch
 };
 
 UCLASS()
@@ -81,6 +82,8 @@ public:
 	int32 GetSelectedMiniGameCardIndex() const { return SelectedCardIndex; }
 
 	bool SelectMiniGameCard(int32 CardIndex);
+	bool SelectRandomMatchMode();
+	bool IsRandomMatchModeSelected() const;
 	bool HandleJoinNextPlayer();
 	bool HandleLeavePlayer(int32 PlayerIndex);
 	bool HandleLeaveLastPlayer();
@@ -94,11 +97,14 @@ public:
 	/** Widget accessors for automation verification. */
 	UButton* GetJoinButton() const { return JoinPlayerButton.Get(); }
 	UButton* GetStartMatchButton() const { return StartMatchButton.Get(); }
+	UButton* GetRandomMatchButton() const { return RandomMatchButton.Get(); }
 	UButton* GetReadyButton(int32 SlotIndex) const;
 	UButton* GetLeaveButton(int32 SlotIndex) const;
 	UTextBlock* GetStatusTextBlock() const { return LobbyStatusText.Get(); }
 	UTextBlock* GetSelectedMiniGameTextBlock() const { return SelectedMiniGameText.Get(); }
 	UTextBlock* GetSelectedMiniGameRulesTextBlock() const { return SelectedMiniGameRulesText.Get(); }
+	UButton* GetMiniGameCardButton(int32 CardIndex) const;
+	UTextBlock* GetMiniGameCardTitleTextBlock(int32 CardIndex) const;
 	FText GetMiniGameCardTitle(int32 CardIndex) const;
 	FText GetMiniGameCardRules(int32 CardIndex) const;
 	FString GetMiniGameCardMapPath(int32 CardIndex) const;
@@ -160,6 +166,8 @@ private:
 	TWeakObjectPtr<UTextBlock> JoinPlayerButtonLabel;
 	TWeakObjectPtr<UButton> StartMatchButton;
 	TWeakObjectPtr<UTextBlock> StartMatchButtonLabel;
+	TWeakObjectPtr<UButton> RandomMatchButton;
+	TWeakObjectPtr<UTextBlock> RandomMatchButtonLabel;
 
 	TArray<FMiniGameCardBinding> MiniGameCards;
 	TArray<FLobbySlotWidgets> LobbySlots;

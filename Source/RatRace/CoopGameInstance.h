@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
 #include "Misc/CoreMiscDefines.h"
+#include "RatRaceRotation.h"
 #include "CoopGameInstance.generated.h"
 
 class APlayerController;
@@ -111,6 +112,48 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Coop", meta = (WorldContext = "WorldContextObject"))
     bool ReturnToMainMenu(UObject* WorldContextObject, const FString& MainMenuMapPath = TEXT("/Game/UI/Maps/L_MainMenu"));
 
+    /** Random Match (lobby mode): mini-games are picked automatically for each round of one shared match. */
+    UFUNCTION(BlueprintCallable, Category = "Coop|RandomMatch")
+    void SetRandomMatchMode(bool bEnabled);
+
+    UFUNCTION(BlueprintPure, Category = "Coop|RandomMatch")
+    bool IsRandomMatchModeSelected() const { return bRandomMatchModeSelected; }
+
+    UFUNCTION(BlueprintPure, Category = "Coop|RandomMatch")
+    bool IsRandomMatchActive() const { return RandomMatch.bActive; }
+
+    /** Ready roster plus at least one available mini-game for it. */
+    UFUNCTION(BlueprintPure, Category = "Coop|RandomMatch")
+    bool CanLaunchRandomMatch() const;
+
+    /** Mini-games Random Match could pick for PlayerCount players right now (enabled, supported, map present). */
+    TArray<FName> GetRandomMatchPool(int32 PlayerCount) const;
+
+    const FRatRaceRotationMatchState& GetRandomMatchState() const { return RandomMatch; }
+
+    /** Confirms the roster and travels to the first mini-game. Seed 0 picks a random seed. */
+    bool StartRandomMatch(UObject* WorldContextObject, int32 Seed = 0);
+
+    /** Moves to the next round's mini-game. Succeeds once per finished round (FromRound guards double calls). */
+    bool AdvanceRandomMatchRound(UObject* WorldContextObject, int32 FromRound);
+
+    /** Rematch: same roster and colors, fresh scores and a new random sequence. */
+    bool RestartRandomMatch(UObject* WorldContextObject);
+
+    /** State-only transitions (no map travel); the travel wrappers above build on these. */
+    bool BeginRandomMatchState(int32 Seed = 0);
+    bool AdvanceRandomMatchState(int32 FromRound);
+    bool CommitRandomMatchRoundScores(int32 Round, const TArray<int32>& TotalScores);
+    void FinishRandomMatchState();
+    void ClearRandomMatchState();
+
+    /** Mini-games per Random Match (one round on one arena each). GDD leaves the match length open. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Coop|RandomMatch", meta = (ClampMin = "1", ClampMax = "20"))
+    int32 RandomMatchRounds = 3;
+
+    /** Optional override of the map travel (automation tests). Return false to reject the travel. */
+    TFunction<bool(UObject*, const FString&)> MapTravelHandler;
+
     virtual void Init() override;
 
     static bool IsValidMapPackagePath(const FString& InLevelMapPath);
@@ -130,6 +173,10 @@ private:
     static bool IsValidMiniGameMapPath(const FString& InLevelMapPath);
     static UObject* NormalizeBundledMediaSourcesInternal();
     void NotifyLobbyStateChanged();
+    bool TravelToCurrentRandomMatchGame(UObject* WorldContextObject);
+
+    FRatRaceRotationMatchState RandomMatch;
+    bool bRandomMatchModeSelected = false;
 
     UPROPERTY(Transient)
     TObjectPtr<UObject> KeptMenuBackgroundMediaSource;

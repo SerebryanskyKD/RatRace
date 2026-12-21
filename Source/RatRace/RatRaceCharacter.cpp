@@ -68,6 +68,7 @@ ARatRaceCharacter::ARatRaceCharacter()
 	PlagueAuraMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlagueAuraMesh"));
 	PlagueAuraMesh->SetupAttachment(GetCapsuleComponent());
 	PlagueAuraMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PlagueAuraMesh->SetCastShadow(false);
 	PlagueAuraMesh->SetRelativeScale3D(BasePlagueAuraScale);
 	PlagueAuraMesh->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight + 4.f));
 	PlagueAuraMesh->SetVisibility(false);
@@ -75,6 +76,7 @@ ARatRaceCharacter::ARatRaceCharacter()
 	PlagueMarkerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlagueMarkerMesh"));
 	PlagueMarkerMesh->SetupAttachment(GetCapsuleComponent());
 	PlagueMarkerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PlagueMarkerMesh->SetCastShadow(false);
 	PlagueMarkerMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 0.45f));
 	PlagueMarkerMesh->SetRelativeLocation(FVector(0.f, 0.f, CapsuleHalfHeight + 55.f));
 	PlagueMarkerMesh->SetVisibility(false);
@@ -82,6 +84,7 @@ ARatRaceCharacter::ARatRaceCharacter()
 	StunMarkerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StunMarkerMesh"));
 	StunMarkerMesh->SetupAttachment(GetCapsuleComponent());
 	StunMarkerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StunMarkerMesh->SetCastShadow(false);
 	StunMarkerMesh->SetRelativeScale3D(FVector(0.65f, 0.65f, 0.12f));
 	StunMarkerMesh->SetRelativeLocation(FVector(0.f, 0.f, CapsuleHalfHeight + 102.f));
 	StunMarkerMesh->SetVisibility(false);

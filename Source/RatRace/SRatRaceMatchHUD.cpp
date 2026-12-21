@@ -312,7 +312,10 @@ void SRatRaceMatchHUD::RefreshWidgets()
 
 	if (TopTitleText.IsValid())
 	{
-		TopTitleText->SetText(HudState.RoundTitle);
+		const FText TitleText = HudState.MatchModeLabel.IsEmpty()
+			? HudState.RoundTitle
+			: FText::FromString(FString::Printf(TEXT("%s  -  %s"), *HudState.MatchModeLabel, *HudState.RoundTitle.ToString()));
+		TopTitleText->SetText(TitleText);
 	}
 
 	if (TopRoundText.IsValid())
@@ -418,7 +421,9 @@ void SRatRaceMatchHUD::RefreshWidgets()
 	{
 		if (OverlayHeaderText.IsValid())
 		{
-			OverlayHeaderText->SetText(FText::FromString(TEXT("Match Complete")));
+			OverlayHeaderText->SetText(FText::FromString(HudState.MatchModeLabel.IsEmpty()
+				? TEXT("Match Complete")
+				: FString::Printf(TEXT("%s Complete"), *HudState.MatchModeLabel)));
 		}
 		if (OverlayBodyText.IsValid())
 		{
@@ -514,6 +519,11 @@ void SRatRaceMatchHUD::RefreshWidgets()
 			{
 				Card.StatusText->SetText(FText::FromString(TEXT("STUNNED")));
 				Card.StatusText->SetColorAndOpacity(StunnedStatusColor);
+			}
+			else if (Player.TugPlatformSection > 0)
+			{
+				Card.StatusText->SetText(FText::FromString(FString::Printf(TEXT("SECTION %d"), Player.TugPlatformSection)));
+				Card.StatusText->SetColorAndOpacity(AliveStatusColor);
 			}
 			else if (!HudState.ModeStatusText.IsEmpty())
 			{
