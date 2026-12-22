@@ -38,17 +38,18 @@ public:
 	FVector GetGrabPointLocation() const;
 
 protected:
+	// Matches A_Rat_Tug hand reach (wrists +15..+36, fingertips +25..+45) at tail height Z=-40.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail")
-	FVector GrabPointOffset = FVector(60.f, 0.f, -70.f);
+	FVector GrabPointOffset = FVector(30.f, 0.f, -40.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail", meta = (ClampMin = "0"))
 	float GrabReach = 100.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail", meta = (ClampMin = "0"))
-	float SlackLength = 120.f;
+	float SlackLength = 10.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail", meta = (ClampMin = "1"))
-	float PullRampLength = 150.f;
+	float PullRampLength = 30.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail", meta = (ClampMin = "0"))
 	float MaxPullStrength = 2.f;
@@ -57,7 +58,7 @@ protected:
 	float GrabberRecoil = 0.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RatRace|Tail", meta = (ClampMin = "0"))
-	float BreakDistance = 500.f;
+	float BreakDistance = 200.f;
 
 private:
 	void ApplyPull(float DeltaTime);

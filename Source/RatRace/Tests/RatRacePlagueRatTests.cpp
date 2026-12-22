@@ -10,11 +10,14 @@
 #include "../RatRacePlagueMode.h"
 #include "../RatRacePlayerController.h"
 #include "../RatRaceTailComponent.h"
+#include "../RatRaceTugMode.h"
 #include "../SRatRaceMatchHUD.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
@@ -22,6 +25,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -30,6 +34,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
@@ -1208,6 +1213,183 @@ bool FRatRacePlagueBalanceDurationAndSpeedTest::RunTest(const FString& Parameter
 	{
 		TestEqual(TEXT("Speed multiplier reset to 1.0x after round end"), Rat[Idx]->GetSpeedMultiplier(), 1.f, 0.001f);
 		TestEqual(TEXT("MaxWalkSpeed reset to base after round end"), Rat[Idx]->GetCharacterMovement()->MaxWalkSpeed, BaseSpeed, 0.5f);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRatRacePlagueInterRoundMeshSyncTest,
+	"RatRace.Plague.InterRoundMeshSyncAndModeIsolation",
+	PlagueTestFlags)
+
+bool FRatRacePlagueInterRoundMeshSyncTest::RunTest(const FString& Parameters)
+{
+	auto VerifyRatVisualAndGameplayState = [this](
+		FRatRacePlagueTestSession& Session,
+		int32 PlayerCount,
+		int32 ExpectedPlagueIndex,
+		const TCHAR* Context) -> bool
+	{
+		int32 PlagueMeshCount = 0;
+		for (int32 Index = 0; Index < PlayerCount; ++Index)
+		{
+			ARatRaceCharacter* Rat = Session.GetRat(Index);
+			if (!TestNotNull(FString::Printf(TEXT("%s: Rat %d valid"), Context, Index), Rat))
+			{
+				return false;
+			}
+
+			const bool bShouldBePlague = (Index == ExpectedPlagueIndex);
+			const FName ExpectedMeshName = bShouldBePlague ? FName(TEXT("SK_Rat_Plague")) : FName(TEXT("SK_Rat"));
+			const FName ActualMeshName = GetFNameSafe(Rat->GetMesh()->GetSkeletalMeshAsset());
+			if (ActualMeshName == FName(TEXT("SK_Rat_Plague")))
+			{
+				++PlagueMeshCount;
+			}
+
+			TestEqual(FString::Printf(TEXT("%s: Rat %d skeletal mesh matches plague state"), Context, Index),
+				ActualMeshName, ExpectedMeshName);
+			TestEqual(FString::Printf(TEXT("%s: Rat %d IsPlagueInfected"), Context, Index),
+				Rat->IsPlagueInfected(), bShouldBePlague);
+			TestEqual(FString::Printf(TEXT("%s: Rat %d aura visibility"), Context, Index),
+				Rat->GetPlagueAuraMesh()->IsVisible(), bShouldBePlague);
+			TestEqual(FString::Printf(TEXT("%s: Rat %d marker visibility"), Context, Index),
+				Rat->GetPlagueMarkerMesh()->IsVisible(), bShouldBePlague);
+			TestTrue(FString::Printf(TEXT("%s: Rat %d speed multiplier"), Context, Index),
+				FMath::IsNearlyEqual(Rat->GetSpeedMultiplier(), bShouldBePlague ? 1.20f : 1.f, 0.001f));
+
+			const USkeletalMeshComponent* Scarf = Cast<USkeletalMeshComponent>(Rat->GetMesh()->GetChildComponent(0));
+			if (TestNotNull(FString::Printf(TEXT("%s: Rat %d scarf valid"), Context, Index), Scarf))
+			{
+				TestTrue(FString::Printf(TEXT("%s: Rat %d scarf leader pose"), Context, Index),
+					Scarf->LeaderPoseComponent.Get() == Rat->GetMesh());
+				if (UMaterialInstanceDynamic* ClothMat = Cast<UMaterialInstanceDynamic>(Scarf->GetMaterialByName(TEXT("Scarf | Cloth"))))
+				{
+					TestEqual(FString::Printf(TEXT("%s: Rat %d scarf color preserved"), Context, Index),
+						ClothMat->K2_GetVectorParameterValue(TEXT("Color")),
+						UCoopGameInstance::GetDefaultPlayerColor(Index));
+				}
+			}
+			TestNotNull(FString::Printf(TEXT("%s: Rat %d animation instance active"), Context, Index),
+				Rat->GetMesh()->GetSingleNodeInstance());
+		}
+
+		const int32 ExpectedPlagueCount = (ExpectedPlagueIndex == INDEX_NONE) ? 0 : 1;
+		TestEqual(FString::Printf(TEXT("%s: exact number of SK_Rat_Plague meshes"), Context),
+			PlagueMeshCount, ExpectedPlagueCount);
+		return true;
+	};
+
+	// 1. Verify inter-round plague transfer, same-player repeat, bite transfer, and Space rematch across 2, 3, and 4 players.
+	for (const int32 PlayerCount : { 2, 3, 4 })
+	{
+		FRatRacePlagueTestSession Session;
+		if (!Session.StartMenuWorld(*this) ||
+			!Session.ConfigureLobbyAndLaunchMode(*this, PlayerCount, 1, ARatRacePlagueMode::StaticClass()))
+		{
+			return false;
+		}
+
+		ARatRacePlagueMode* Mode = Cast<ARatRacePlagueMode>(Session.CurrentWorld->GetAuthGameMode());
+		if (!TestNotNull(TEXT("Plague Mode valid"), Mode))
+		{
+			return false;
+		}
+
+		// Round 1: P0 infected.
+		Mode->SetNextRoundForcedPlaguePlayerIndex(0);
+		if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing) ||
+			!VerifyRatVisualAndGameplayState(Session, PlayerCount, 0, TEXT("Round1 P0")))
+		{
+			return false;
+		}
+		Mode->FinishCurrentRound();
+		Session.TickWorld(0.016f);
+		if (!VerifyRatVisualAndGameplayState(Session, PlayerCount, INDEX_NONE, TEXT("Round1 End")))
+		{
+			return false;
+		}
+
+		// Round 2: different player (P1) infected — P0 MUST return to SK_Rat!
+		Mode->SetNextRoundForcedPlaguePlayerIndex(1);
+		if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing) ||
+			!VerifyRatVisualAndGameplayState(Session, PlayerCount, 1, TEXT("Round2 P1")))
+		{
+			return false;
+		}
+
+		// Bite transfer during Round 2: P1 bites P0.
+		ARatRaceCharacter* Rat0 = Session.GetRat(0);
+		ARatRaceCharacter* Rat1 = Session.GetRat(1);
+		Rat1->SetActorLocation(FVector(-600.f, -900.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Rat0->SetActorLocation(FVector(-500.f, -900.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		for (int32 Other = 2; Other < PlayerCount; ++Other)
+		{
+			Session.GetRat(Other)->SetActorLocation(FVector(600.f, 900.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (!TestTrue(TEXT("Round2 bite transfers plague from P1 to P0"), Mode->TryPlagueBite(Session.GetArenaPC(1))) ||
+			!VerifyRatVisualAndGameplayState(Session, PlayerCount, 0, TEXT("Round2 AfterBite P0")))
+		{
+			return false;
+		}
+		Mode->FinishCurrentRound();
+		Session.TickWorld(0.016f);
+
+		// Round 3: same player (P0) selected again.
+		Mode->SetNextRoundForcedPlaguePlayerIndex(0);
+		if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing) ||
+			!VerifyRatVisualAndGameplayState(Session, PlayerCount, 0, TEXT("Round3 Repeat P0")))
+		{
+			return false;
+		}
+		Mode->FinishCurrentRound();
+		if (!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::MatchResults) ||
+			!VerifyRatVisualAndGameplayState(Session, PlayerCount, INDEX_NONE, TEXT("MatchResults")))
+		{
+			return false;
+		}
+
+		// Rematch (Space): select P1 and confirm P0 is SK_Rat.
+		Mode->SetNextRoundForcedPlaguePlayerIndex(1);
+		if (!TestTrue(TEXT("Rematch starts cleanly"), Mode->StartNextMatch()) ||
+			!Session.AdvanceToPhase(*this, Mode, ERatRaceMatchPhase::Playing) ||
+			!VerifyRatVisualAndGameplayState(Session, PlayerCount, 1, TEXT("Rematch P1")))
+		{
+			return false;
+		}
+	}
+
+	// 2. Verify zero SK_Rat_Plague meshes in Cat Paws and Tug of War after Plague Rat.
+	{
+		FRatRacePlagueTestSession Session;
+		if (!Session.StartMenuWorld(*this) ||
+			!Session.ConfigureLobbyAndLaunchMode(*this, 4, 0, ARatRaceGameMode::StaticClass()))
+		{
+			return false;
+		}
+		ARatRaceGameMode* CatPawsMode = Cast<ARatRaceGameMode>(Session.CurrentWorld->GetAuthGameMode());
+		if (!TestNotNull(TEXT("Cat Paws mode valid"), CatPawsMode) ||
+			!Session.AdvanceToPhase(*this, CatPawsMode, ERatRaceMatchPhase::Playing) ||
+			!VerifyRatVisualAndGameplayState(Session, 4, INDEX_NONE, TEXT("CatPaws Isolation")))
+		{
+			return false;
+		}
+	}
+	{
+		FRatRacePlagueTestSession Session;
+		if (!Session.StartMenuWorld(*this) ||
+			!Session.ConfigureLobbyAndLaunchMode(*this, 4, 2, ARatRaceTugMode::StaticClass()))
+		{
+			return false;
+		}
+		ARatRaceGameMode* TugMode = Cast<ARatRaceGameMode>(Session.CurrentWorld->GetAuthGameMode());
+		if (!TestNotNull(TEXT("Tug of War mode valid"), TugMode) ||
+			!Session.AdvanceToPhase(*this, TugMode, ERatRaceMatchPhase::Playing) ||
+			!VerifyRatVisualAndGameplayState(Session, 4, INDEX_NONE, TEXT("TugOfWar Isolation")))
+		{
+			return false;
+		}
 	}
 
 	return true;
