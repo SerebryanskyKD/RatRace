@@ -7,8 +7,11 @@
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class URatRaceTailComponent;
+class UAnimSequence;
+class USkeletalMesh;
+class USkeletalMeshComponent;
 
-/** Cylinder-shaped player pawn. No camera: everyone looks through the shared arena camera. */
+/** Player pawn viewed through the shared arena camera. */
 UCLASS()
 class RATRACE_API ARatRaceCharacter : public ACharacter
 {
@@ -18,6 +21,9 @@ public:
 	ARatRaceCharacter();
 
 	virtual void PostInitializeComponents() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void OnJumped_Implementation() override;
+	virtual void Landed(const FHitResult& Hit) override;
 	virtual void AddMovementInput(FVector WorldDirection, float ScaleValue = 1.0f, bool bForce = false) override;
 
 	UFUNCTION(BlueprintCallable, Category = "RatRace")
@@ -109,8 +115,35 @@ protected:
 	float TurnRateYaw = 720.f;
 
 private:
+	enum class EVisualAnimation : uint8
+	{
+		Idle, Walk, Run, Jump, Fall, Land, Grab, Tug, Stunned, Victory, Balance, Count
+	};
+
 	void ApplyMovementSettings();
 	void RefreshMovementSpeed();
+	void InitializeRatVisuals();
+	void RefreshRatMesh();
+	EVisualAnimation SelectVisualAnimation(float DeltaSeconds) const;
+	void PlayVisualAnimation(EVisualAnimation Animation, bool bRestart = false);
+
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<USkeletalMeshComponent> ScarfMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScarfMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> NormalRatMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> PlagueRatMesh;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> VisualAnimations;
+
+	EVisualAnimation CurrentAnimation = EVisualAnimation::Idle;
+	FVector PreviousVisualLocation = FVector::ZeroVector;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;

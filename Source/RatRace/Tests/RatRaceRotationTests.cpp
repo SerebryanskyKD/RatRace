@@ -14,8 +14,10 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Components/Button.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
@@ -35,6 +37,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Slate/SGameLayerManager.h"
@@ -902,6 +905,13 @@ bool FRatRaceRotationPauseExitAndIsolationTest::RunTest(const FString& Parameter
 
 	TestFalse(TEXT("Single-mode arena is not a Random Match round"), SingleMode->IsRandomMatchRound());
 	TestTrue(TEXT("Single-mode HUD has empty MatchModeLabel"), SingleMode->BuildMatchHudState().MatchModeLabel.IsEmpty());
+	const ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Session.GetPlayer(0)->GetPawn());
+	if (TestNotNull(TEXT("New pawn after returning to menu and relaunching"), Rat))
+	{
+		TestEqual(TEXT("Relaunch shows the normal mesh"), GetFNameSafe(Rat->GetMesh()->GetSkeletalMeshAsset()), FName(TEXT("SK_Rat")));
+		TestFalse(TEXT("Relaunch clears prior infection"), Rat->IsPlagueInfected());
+		TestFalse(TEXT("Relaunch clears prior stun"), Rat->IsPlagueStunned());
+	}
 	return true;
 }
 
@@ -1224,6 +1234,22 @@ bool FRatRaceRotationCrossGameIsolationTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("QTE bindings exist exclusively in Tug"), Session.GetPlayer(Index)->HasTugMappings(), GameId == RatRaceMiniGames::TugOfWarId());
 				TestEqual(TEXT("QTE prompts exist exclusively in Tug"), !Hud.Players[Index].QtePrompt.IsEmpty(), GameId == RatRaceMiniGames::TugOfWarId());
 				TestFalse(TEXT("Plague effect does not cross modes"), Hud.Players[Index].bIsPlague && GameId != RatRaceMiniGames::PlagueRatId());
+				const ARatRaceCharacter* Rat = Cast<ARatRaceCharacter>(Session.GetPlayer(Index)->GetPawn());
+				if (!TestNotNull(TEXT("Local player owns the visible rat after travel"), Rat))
+				{
+					return false;
+				}
+				const FName ExpectedMesh = Hud.Players[Index].bIsPlague ? TEXT("SK_Rat_Plague") : TEXT("SK_Rat");
+				TestEqual(TEXT("New arena uses the mesh for its actual infection state"),
+					GetFNameSafe(Rat->GetMesh()->GetSkeletalMeshAsset()), ExpectedMesh);
+				const USkeletalMeshComponent* Scarf = Cast<USkeletalMeshComponent>(Rat->GetMesh()->GetChildComponent(0));
+				UMaterialInstanceDynamic* Cloth = Scarf
+					? Cast<UMaterialInstanceDynamic>(Scarf->GetMaterialByName(TEXT("Scarf | Cloth"))) : nullptr;
+				if (TestNotNull(TEXT("Scarf after travel"), Cloth))
+				{
+					TestEqual(TEXT("Scarf after travel matches the player's HUD slot"),
+						Cloth->K2_GetVectorParameterValue(TEXT("Color")), Hud.Players[Index].Color);
+				}
 			}
 			Mode->FinishCurrentRound();
 			PriorScores = Game->GetRandomMatchState().Scores;
@@ -1518,14 +1544,22 @@ bool FRatRaceTugOutwardOrientationAndRestoreTest::RunTest(const FString& Paramet
 		TestTrue(TEXT("P0 submits correct cue"), Mode->SubmitCue(Session.GetPlayer(0), INDEX_NONE, Cue0));
 		TestTrue(TEXT("P1 submits wrong cue"), Mode->SubmitCue(Session.GetPlayer(1), INDEX_NONE, (Cue1 + 1) % ARatRaceTugMode::CueCount));
 
+		bool bSawTug = false;
+		bool bSawBalance = false;
 		for (int32 Frame = 0; Frame < 12; ++Frame)
 		{
 			Session.TickWorld(0.05f);
+			UAnimSingleNodeInstance* Anim0 = Rat0->GetMesh()->GetSingleNodeInstance();
+			UAnimSingleNodeInstance* Anim1 = Rat1->GetMesh()->GetSingleNodeInstance();
+			bSawTug |= Anim0 && GetFNameSafe(Anim0->GetCurrentAsset()) == TEXT("A_Rat_Tug");
+			bSawBalance |= Anim1 && GetFNameSafe(Anim1->GetCurrentAsset()) == TEXT("A_Rat_Balance");
 			TestTrue(TEXT("P0 maintains outward facing while moving forward"),
 				FVector::DotProduct(Rat0->GetActorForwardVector().GetSafeNormal2D(), Outward0) > 0.999f);
 			TestTrue(TEXT("P1 maintains outward facing while pulled backward toward hole"),
 				FVector::DotProduct(Rat1->GetActorForwardVector().GetSafeNormal2D(), Outward1) > 0.999f);
 		}
+		TestTrue(TEXT("Outward movement uses Tug"), bSawTug);
+		TestTrue(TEXT("Backward pull uses Balance"), bSawBalance);
 
 		TestTrue(TEXT("P0 moved outward after successful QTE"), Rat0->GetActorLocation().Size2D() > StartDist0 + 10.f);
 		TestTrue(TEXT("P1 was pulled inward toward center after wrong QTE"), Rat1->GetActorLocation().Size2D() < StartDist1 - 10.f);

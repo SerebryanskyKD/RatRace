@@ -1,6 +1,7 @@
 #include "RatRaceCharacter.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -26,9 +27,15 @@ ARatRaceCharacter::ARatRaceCharacter()
 {
 	using namespace RatRaceCharacter;
 
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	GetCapsuleComponent()->InitCapsuleSize(CapsuleRadius, CapsuleHalfHeight);
+	ScarfMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ScarfMesh"));
+	ScarfMesh->SetupAttachment(GetMesh());
+	ScarfMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ScarfMesh->SetGenerateOverlapEvents(false);
+	ScarfMesh->bUseBoundsFromLeaderPoseComponent = true;
 
 	// Rotation follows movement direction, not the controller (the camera is fixed).
 	bUseControllerRotationPitch = false;
@@ -63,7 +70,8 @@ ARatRaceCharacter::ARatRaceCharacter()
 
 	Tail = CreateDefaultSubobject<URatRaceTailComponent>(TEXT("Tail"));
 	Tail->SetupAttachment(GetCapsuleComponent());
-	Tail->SetRelativeLocation(FVector(-145.f, 0.f, -75.f));
+	// Positioned at SK_Rat Tail04-Tail05 grip zone (scaled 0.8298; Tail06 tip is at X=-99, Z=-39).
+	Tail->SetRelativeLocation(FVector(-80.f, 0.f, -40.f));
 
 	PlagueAuraMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlagueAuraMesh"));
 	PlagueAuraMesh->SetupAttachment(GetCapsuleComponent());
@@ -153,6 +161,7 @@ void ARatRaceCharacter::PostInitializeComponents()
 	{
 		StunMarkerMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, RatRaceCharacter::StunAmberColor);
 	}
+	InitializeRatVisuals();
 	SetPlayerColor(PlayerColor);
 	ClearPlagueVisualAndMovementState();
 }
@@ -173,11 +182,16 @@ void ARatRaceCharacter::SetPlayerColor(FLinearColor InColor)
 	{
 		BodyMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, PlayerColor);
 	}
+	if (ScarfMaterial)
+	{
+		ScarfMaterial->SetVectorParameterValue(RatRaceCharacter::ColorParam, PlayerColor);
+	}
 }
 
 void ARatRaceCharacter::SetPlagueInfected(bool bInInfected)
 {
 	bPlagueInfected = bInInfected;
+	RefreshRatMesh();
 	if (PlagueAuraMesh)
 	{
 		PlagueAuraMesh->SetVisibility(bPlagueInfected);
@@ -248,6 +262,7 @@ void ARatRaceCharacter::ClearPlagueVisualAndMovementState()
 	bPlagueStunned = false;
 	SpeedMultiplier = 1.f;
 	TransferFlashAlpha = 0.f;
+	RefreshRatMesh();
 
 	if (PlagueAuraMesh)
 	{

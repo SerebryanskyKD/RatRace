@@ -79,7 +79,27 @@ Multi-paw waves in v8 add only ~2 draw calls (`73 → 75`) and preserve identica
 
 ---
 
-## 5. Methodology Limitations
+## 5. Skeletal Character Integration Benchmark (v8 vs v9.1, DX12) — **On Battery**
+
+**Conditions:** Windows 11 Balanced power plan, **on battery (`69%`)**, DirectX 12 (`SM6`), `1920×1080w`, `4` players, `-FixedSeed`, `r.VSync 0`, `t.MaxFPS 0`, `1200` captured frames with `3.0 s` warmup discarded. Source report: `<ToolsDir>\Reports\Perf-v8-vs-v9.1-DX12-1080p\summary.json`.
+
+*Note on windowed pacing:* As in Section 3, Windows DXGI windowed swapchain paced `1920×1080w` at `~60 Hz` on battery while GPU time remained well below `16.67 ms`. Compare **GPU Time (ms)** and **Draw Calls** directly for the real rendering cost delta of the skeletal characters (`SK_Rat` 34,224 tris, `SK_Rat_Plague` 37,996 tris, `SK_Scarf` 6,208 tris, LOD0 only).
+
+| Scene / Mini-Game | Build | Avg FPS | 1% Low FPS | Med / P95 / P99 FT (ms) | Max FT (ms) | GPU Time (ms) | Game / Render Thread (ms) | Draw Calls | Frames >33.3 ms |
+| --- | --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: |
+| `L_RatRace` (Cat Paws, max diff `0.85`, 4P) | v8 | 60.0 | 47.2 | `16.64 / 18.90 / 20.24` | 22.80 | **7.65** | `2.99 / 16.65` | 59.0 | 0 |
+| `L_RatRace` (Cat Paws, max diff `0.85`, 4P) | v9.1 | 60.0 | 46.7 | `16.62 / 19.42 / 20.46` | 24.28 | **8.14 (+0.49)** | `3.09 / 16.65` | 156.2 | 0 |
+| `L_PlagueRat` (Plague Rat, 4P) | v8 | 60.0 | 49.0 | `16.66 / 18.80 / 19.91` | 21.47 | **7.52** | `2.88 / 16.64` | 66.0 | 0 |
+| `L_PlagueRat` (Plague Rat, 4P) | v9.1 | 60.0 | 45.6 | `16.64 / 19.80 / 20.97` | 26.19 | **8.43 (+0.91)** | `3.21 / 16.65` | 218.3 | 0 |
+| `L_TugOfWar` (Tug of War, 4P) | v8 | 60.0 | 48.9 | `16.65 / 18.71 / 19.61` | 23.02 | **6.12** | `2.56 / 16.65` | 107.5 | 0 |
+| `L_TugOfWar` (Tug of War, 4P) | v9.1 | 60.0 | 48.1 | `16.66 / 18.73 / 19.86` | 23.80 | **6.87 (+0.75)** | `2.76 / 16.65` | 217.3 | 0 |
+
+- **GPU impact:** Adding four LOD0 skeletal rats with Leader Pose scarves and morph targets adds **`+0.49` to `+0.91 ms` GPU** (`+6.4%` to `+12.3%`) in DX12 at 1080p on battery, keeping total GPU time at **`6.87–8.43 ms`** with **0 frames >33.3 ms**.
+- **LOD recommendation:** Not urgently required for v9.1 given `~2×` GPU headroom under `16.67 ms` even on battery. Before adding dense arena environment art, consider adding LOD1 (`~8–12k` tris) and/or merging flat-color material slots into a shared palette texture to reduce character draw calls (`156–218` → `<90`).
+
+---
+
+## 6. Methodology Limitations
 
 - Automated captures did **not** simulate live player input across a full 3-round Random Match.
 - Battery-mode v6.1/v7 1080p/900p runs experienced `~60 Hz` windowed present pacing once GPU time fell below `16.67 ms`.

@@ -1,11 +1,19 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "AnimationRuntime.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "../CoopGameInstance.h"
 #include "../RatRaceCatPawsHazard.h"
 #include "../RatRaceCharacter.h"
 #include "../RatRaceGameMode.h"
@@ -16,6 +24,12 @@
 namespace
 {
 	constexpr EAutomationTestFlags GameplayTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
+
+	FName GetPlayingClip(const ARatRaceCharacter* Rat)
+	{
+		UAnimSingleNodeInstance* Animation = Rat->GetMesh()->GetSingleNodeInstance();
+		return Animation ? GetFNameSafe(Animation->GetCurrentAsset()) : NAME_None;
+	}
 
 	struct FRatRaceTestMatch
 	{
@@ -370,10 +384,10 @@ bool FRatRaceTailBreakTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Match.PlaceTargetTailAtDistance(500.f);
+	Match.PlaceTargetTailAtDistance(200.f);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Link remains at break distance"), Grabber->IsHoldingTail());
-	Match.PlaceTargetTailAtDistance(500.1f);
+	Match.PlaceTargetTailAtDistance(200.1f);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestFalse(TEXT("Excess distance breaks the grab"), Grabber->IsHoldingTail());
 	TestNull(TEXT("Distance break clears holder reference"), Target->GetHolder());
@@ -384,10 +398,10 @@ bool FRatRaceTailBreakTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Match.PlaceTargetTailAtDistance(500.f, FVector::UpVector);
+	Match.PlaceTargetTailAtDistance(200.f, FVector::UpVector);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Link remains at vertical break distance"), Grabber->IsHoldingTail());
-	Match.PlaceTargetTailAtDistance(500.1f, FVector::UpVector);
+	Match.PlaceTargetTailAtDistance(200.1f, FVector::UpVector);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestFalse(TEXT("Excess vertical distance breaks the grab"), Grabber->IsHoldingTail());
 	TestNull(TEXT("Vertical distance break clears holder reference"), Target->GetHolder());
@@ -411,21 +425,21 @@ bool FRatRaceTailPullTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Match.PlaceTargetTailAtDistance(120.f);
+	Match.PlaceTargetTailAtDistance(10.f);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("No target input at slack length"), Match.Rat(1)->GetPendingMovementInputVector().IsNearlyZero());
 	TestTrue(TEXT("No grabber input at slack length"), Match.Rat(0)->GetPendingMovementInputVector().IsNearlyZero());
-	Match.PlaceTargetTailAtDistance(121.f);
+	Match.PlaceTargetTailAtDistance(11.f);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Target pulls toward grabber beyond slack"), Match.Rat(1)->GetPendingMovementInputVector().X < 0.f);
 	TestTrue(TEXT("Grabber recoils beyond slack"), Match.Rat(0)->GetPendingMovementInputVector().X > 0.f);
 	Match.Rat(1)->ConsumeMovementInputVector();
 	Match.Rat(0)->ConsumeMovementInputVector();
-	Match.PlaceTargetTailAtDistance(120.f, FVector::UpVector);
+	Match.PlaceTargetTailAtDistance(10.f, FVector::UpVector);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("No vertical target input at slack length"), Match.Rat(1)->GetPendingMovementInputVector().IsNearlyZero());
 	TestTrue(TEXT("No vertical grabber input at slack length"), Match.Rat(0)->GetPendingMovementInputVector().IsNearlyZero());
-	Match.PlaceTargetTailAtDistance(121.f, FVector::UpVector);
+	Match.PlaceTargetTailAtDistance(11.f, FVector::UpVector);
 	Grabber->TickComponent(0.016f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Elevated target pulls down toward grabber beyond slack"), Match.Rat(1)->GetPendingMovementInputVector().Z < 0.f);
 	TestTrue(TEXT("Grabber recoils upward beyond vertical slack"), Match.Rat(0)->GetPendingMovementInputVector().Z > 0.f);
@@ -512,6 +526,15 @@ bool FRatRaceTailGrabberBackwardMovementTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Grabber moved backward under non-inverted -X input"), GrabberRat->GetActorLocation().X < GrabberStartX - 30.f);
 	TestTrue(TEXT("Held rat was pulled backward along with Grabber"), HeldRat->GetActorLocation().X < HeldStartX - 5.f);
+	const float TugCenterDistance = FVector::Dist2D(GrabberRat->GetActorLocation(), HeldRat->GetActorLocation());
+	TestTrue(TEXT("Tug keeps natural hand-to-tail distance without capsule overlap"),
+		TugCenterDistance >= 95.f && TugCenterDistance <= 155.f);
+	TestEqual(TEXT("Successful grab plays the one-shot animation"), GetPlayingClip(GrabberRat), FName(TEXT("A_Rat_Grab")));
+	for (int32 Frame = 0; Frame < 12; ++Frame)
+	{
+		Match.World.TickTestWorld(0.02f);
+	}
+	TestEqual(TEXT("Sustained hold plays Tug"), GetPlayingClip(GrabberRat), FName(TEXT("A_Rat_Tug")));
 
 	// Release restores orientation on BOTH Grabber and Held, and normal movement turns Grabber toward -X again.
 	GrabberTail->Release();
@@ -525,6 +548,7 @@ bool FRatRaceTailGrabberBackwardMovementTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("After release, Grabber turns naturally toward -X movement direction"),
 		FVector::DotProduct(GrabberRat->GetActorForwardVector().GetSafeNormal2D(), -FVector::ForwardVector) > 0.8f);
+	TestTrue(TEXT("Release leaves the Tug animation"), GetPlayingClip(GrabberRat) != TEXT("A_Rat_Tug"));
 
 	// Verify orientation restoration when Held is eliminated while grabbed.
 	GrabberRat->SetActorLocationAndRotation(FVector(-600.f, -900.f, 95.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
@@ -580,6 +604,194 @@ bool FRatRaceTailGrabberBackwardMovementTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Round end restores Grabber bOrientRotationToMovement"), GrabberMove->bOrientRotationToMovement);
 	TestTrue(TEXT("Round end restores Held bOrientRotationToMovement"), HeldMove->bOrientRotationToMovement);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRatRaceCharacterAssetTest, "RatRace.Art.CharacterAssets", GameplayTestFlags)
+
+bool FRatRaceCharacterAssetTest::RunTest(const FString& Parameters)
+{
+	const USkeletalMesh* Normal = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/RatRaceArt/Characters/Rat/Meshes/SK_Rat.SK_Rat"));
+	const USkeletalMesh* Plague = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/RatRaceArt/Characters/Plague/Meshes/SK_Rat_Plague.SK_Rat_Plague"));
+	const USkeletalMesh* Scarf = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/RatRaceArt/Characters/Rat/Meshes/SK_Scarf.SK_Scarf"));
+	if (!TestNotNull(TEXT("Normal mesh"), Normal) || !TestNotNull(TEXT("Plague mesh"), Plague)
+		|| !TestNotNull(TEXT("Scarf mesh"), Scarf))
+	{
+		return false;
+	}
+	const USkeleton* Skeleton = Normal->GetSkeleton();
+	TestNotNull(TEXT("Shared skeleton"), Skeleton);
+	const FName Morphs[] = {
+		TEXT("Blink25_L"), TEXT("Blink50_L"), TEXT("Blink75_L"), TEXT("Blink_L"), TEXT("Upper_L"), TEXT("Lower_L"),
+		TEXT("Blink25_R"), TEXT("Blink50_R"), TEXT("Blink75_R"), TEXT("Blink_R"), TEXT("Upper_R"), TEXT("Lower_R")
+	};
+	for (const USkeletalMesh* Mesh : { Normal, Plague, Scarf })
+	{
+		const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+		TestTrue(TEXT("Shared skeleton identity"), Mesh->GetSkeleton() == Skeleton);
+		TestEqual(TEXT("Bone count"), Ref.GetRawBoneNum(), 39);
+		TestEqual(TEXT("Root bone"), Ref.GetBoneName(0), FName(TEXT("root")));
+		TArray<FTransform> Pose;
+		FAnimationRuntime::FillUpComponentSpaceTransforms(Ref, Ref.GetRefBonePose(), Pose);
+		const int32 TailBase = Ref.FindBoneIndex(TEXT("Tail00"));
+		const int32 TailEnd = Ref.FindBoneIndex(TEXT("Tail06"));
+		TestTrue(TEXT("Reference tail extends backward along -Y"), Pose.IsValidIndex(TailBase) && Pose.IsValidIndex(TailEnd)
+			&& Pose[TailEnd].GetTranslation().Y < Pose[TailBase].GetTranslation().Y - 90.f);
+		const FBoxSphereBounds Bounds = Mesh->GetImportedBounds();
+		AddInfo(FString::Printf(TEXT("%s bounds: origin %s, size %s"), *Mesh->GetName(),
+			*Bounds.Origin.ToString(), *(2.0 * Bounds.BoxExtent).ToString()));
+		for (const FSkeletalMaterial& Slot : Mesh->GetMaterials())
+		{
+			TestNotNull(FString::Printf(TEXT("%s material %s"), *Mesh->GetName(), *Slot.MaterialSlotName.ToString()),
+				Slot.MaterialInterface.Get());
+		}
+	}
+	for (FName Morph : Morphs)
+	{
+		TestNotNull(Morph.ToString(), Normal->FindMorphTarget(Morph));
+		TestNotNull(FString::Printf(TEXT("Plague %s"), *Morph.ToString()), Plague->FindMorphTarget(Morph));
+	}
+
+	const struct { const TCHAR* Name; int32 Keys; bool bHasMorphs; } Clips[] = {
+		{ TEXT("Balance"), 49, false }, { TEXT("Carry"), 49, false }, { TEXT("Fall"), 31, false },
+		{ TEXT("Grab"), 21, false }, { TEXT("Idle"), 91, true }, { TEXT("Jump"), 23, false },
+		{ TEXT("Land"), 19, true }, { TEXT("PickUp"), 23, false }, { TEXT("Punch"), 19, false },
+		{ TEXT("Run"), 21, false }, { TEXT("Slide"), 37, false }, { TEXT("Stunned"), 49, true },
+		{ TEXT("Throw"), 25, false }, { TEXT("Tug"), 33, false }, { TEXT("Victory"), 41, true },
+		{ TEXT("Walk"), 31, false }
+	};
+	for (const auto& Clip : Clips)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/RatRaceArt/Characters/Rat/Animations/A_Rat_%s.A_Rat_%s"),
+			Clip.Name, Clip.Name);
+		const UAnimSequence* Sequence = LoadObject<UAnimSequence>(nullptr, *Path);
+		if (!TestNotNull(Clip.Name, Sequence))
+		{
+			continue;
+		}
+		TestTrue(TEXT("Animation uses shared skeleton"), Sequence->GetSkeleton() == Skeleton);
+		TestFalse(TEXT("Animation cannot drive root motion"), Sequence->HasRootMotion());
+		const IAnimationDataModel* Data = Sequence->GetDataModel();
+		TestTrue(TEXT("Source sample rate is 30 FPS"), Data->GetFrameRate() == FFrameRate(30, 1));
+		TestEqual(TEXT("Source number of sampled keys"), Data->GetNumberOfKeys(), Clip.Keys);
+		if (Clip.bHasMorphs)
+		{
+			for (FName Morph : Morphs)
+			{
+				const FFloatCurve* Curve = Data->GetFloatCurves().FindByPredicate(
+					[Morph](const FFloatCurve& Candidate) { return Candidate.GetName() == Morph; });
+				TestNotNull(FString::Printf(TEXT("%s has %s curve"), Clip.Name, *Morph.ToString()), Curve);
+			}
+			const bool bBlink = Data->GetFloatCurves().ContainsByPredicate([](const FFloatCurve& Curve)
+			{
+				return Curve.GetName().ToString().StartsWith(TEXT("Blink"))
+					&& Curve.FloatCurve.GetConstRefOfKeys().ContainsByPredicate(
+						[](const FRichCurveKey& Key) { return Key.Value > 0.1f; });
+			});
+			TestTrue(TEXT("Eyelid curves contain animated weights"), bBlink);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRatRaceCharacterVisualStateTest, "RatRace.Art.CharacterVisualState", GameplayTestFlags)
+
+bool FRatRaceCharacterVisualStateTest::RunTest(const FString& Parameters)
+{
+	FRatRaceTestMatch Match;
+	if (!Match.Start(*this) || !Match.AdvanceTo(*this, ERatRaceMatchPhase::Playing))
+	{
+		return false;
+	}
+	TSet<UMaterialInstanceDynamic*> Materials;
+	for (int32 Index = 0; Index < Match.Controllers.Num(); ++Index)
+	{
+		const ARatRaceCharacter* Rat = Match.Rat(Index);
+		const USkeletalMeshComponent* Scarf = Cast<USkeletalMeshComponent>(Rat->GetMesh()->GetChildComponent(0));
+		if (!TestNotNull(TEXT("Scarf component"), Scarf))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Scarf follows the body pose"), Scarf->LeaderPoseComponent.Get() == Rat->GetMesh());
+		UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(Scarf->GetMaterialByName(TEXT("Scarf | Cloth")));
+		if (!TestNotNull(TEXT("Per-player cloth material"), Material))
+		{
+			return false;
+		}
+		TestEqual(TEXT("Scarf matches the lobby and HUD palette"), Material->K2_GetVectorParameterValue(TEXT("Color")),
+			UCoopGameInstance::GetDefaultPlayerColor(Index));
+		Materials.Add(Material);
+	}
+	TestEqual(TEXT("Every player owns a distinct cloth material"), Materials.Num(), 4);
+
+	ARatRaceCharacter* Rat = Match.Rat(0);
+	USkeletalMeshComponent* Body = Rat->GetMesh();
+	USkeletalMesh* Normal = Body->GetSkeletalMeshAsset();
+	TestEqual(TEXT("Default visual"), GetFNameSafe(Normal), FName(TEXT("SK_Rat")));
+	const FVector Facing = Body->GetComponentTransform().TransformVectorNoScale(FVector::RightVector);
+	TestTrue(TEXT("Imported +Y faces actor forward"), Facing.Equals(Rat->GetActorForwardVector(), 0.001f));
+	USkeletalMeshComponent* FirstScarf = CastChecked<USkeletalMeshComponent>(Body->GetChildComponent(0));
+	const USkeletalMeshComponent* SecondScarf = CastChecked<USkeletalMeshComponent>(Match.Rat(1)->GetMesh()->GetChildComponent(0));
+	UMaterialInstanceDynamic* SecondColor = CastChecked<UMaterialInstanceDynamic>(SecondScarf->GetMaterialByName(TEXT("Scarf | Cloth")));
+	Rat->SetPlayerColor(FLinearColor(1, 0, 1));
+	TestEqual(TEXT("Other scarf keeps its color when P1 changes"), SecondColor->K2_GetVectorParameterValue(TEXT("Color")),
+		UCoopGameInstance::GetDefaultPlayerColor(1));
+	Rat->SetPlayerColor(UCoopGameInstance::GetDefaultPlayerColor(0));
+	UMaterialInterface* FirstColor = FirstScarf->GetMaterialByName(TEXT("Scarf | Cloth"));
+	Rat->SetSpeedMultiplier(1.2f);
+	Body->SetPosition(0.2f, false);
+	const FTransform Transform = Rat->GetActorTransform();
+	const FName Clip = GetPlayingClip(Rat);
+	for (int32 Transfer = 0; Transfer < 3; ++Transfer)
+	{
+		Rat->SetPlagueInfected(true);
+		TestEqual(TEXT("Infection shows the spore mesh"), GetFNameSafe(Body->GetSkeletalMeshAsset()), FName(TEXT("SK_Rat_Plague")));
+		TestEqual(TEXT("Infection preserves playback"), GetPlayingClip(Rat), Clip);
+		TestTrue(TEXT("Infection preserves playback time"), FMath::IsNearlyEqual(Body->GetPosition(), 0.2f));
+		TestTrue(TEXT("Infection preserves world transform"), Rat->GetActorTransform().Equals(Transform));
+		TestTrue(TEXT("Infection preserves the controller"), Rat->GetController() == Match.Controllers[0]);
+		TestTrue(TEXT("Infection preserves the cloth material"), FirstScarf->GetMaterialByName(TEXT("Scarf | Cloth")) == FirstColor);
+		TestEqual(TEXT("Infection preserves the speed buff"), Rat->GetSpeedMultiplier(), 1.2f);
+		Rat->SetPlagueInfected(false);
+		TestTrue(TEXT("Transfer restores the normal mesh"), Body->GetSkeletalMeshAsset() == Normal);
+	}
+	Rat->SetPlagueStunned(true);
+	Match.World.TickTestWorld(0.016f);
+	TestEqual(TEXT("Actual stun plays Stunned"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Stunned")));
+	Rat->ClearPlagueVisualAndMovementState();
+	Rat->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Rat->GetCharacterMovement()->Velocity = FVector(160, 0, 0);
+	Rat->Tick(0.016f);
+	TestEqual(TEXT("Low ground speed plays Walk"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Walk")));
+	Rat->GetCharacterMovement()->Velocity = FVector(560, 0, 0);
+	Rat->Tick(0.016f);
+	TestEqual(TEXT("High ground speed plays Run"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Run")));
+	Rat->OnJumped_Implementation();
+	TestEqual(TEXT("Jump start plays Jump"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Jump")));
+	Rat->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	Rat->GetCharacterMovement()->Velocity.Z = -300.f;
+	Rat->Tick(0.016f);
+	TestEqual(TEXT("Descent plays Fall"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Fall")));
+	Rat->Landed(FHitResult());
+	TestEqual(TEXT("Landing plays Land"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Land")));
+
+	Match.Mode->FinishCurrentRound();
+	Match.World.TickTestWorld(0.016f);
+	TestEqual(TEXT("Round survivors play Victory"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Victory")));
+	TestTrue(TEXT("Pause opens"), Match.Mode->OpenPauseMenu());
+	const float PausedPosition = Body->GetPosition();
+	Match.World.TickTestWorld(0.1f);
+	TestEqual(TEXT("Pause freezes the animation"), Body->GetPosition(), PausedPosition);
+	TestTrue(TEXT("Resume resumes the match"), Match.Mode->ResumeMatch());
+	if (!Match.AdvanceTo(*this, ERatRaceMatchPhase::Countdown))
+	{
+		return false;
+	}
+	Match.World.TickTestWorld(0.016f);
+	TestEqual(TEXT("Round reset clears the previous animation"), GetPlayingClip(Rat), FName(TEXT("A_Rat_Idle")));
 	return true;
 }
 
